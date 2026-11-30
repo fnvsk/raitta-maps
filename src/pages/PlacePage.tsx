@@ -22,15 +22,25 @@ import {
   PawPrint,
   Scissors,
   Ticket,
+  Share2,
+  PencilLine,
+  CalendarDays,
+  ChevronRight,
+  Link2,
+  Mail,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useSheetSnap } from '@/components/Panel';
-import { BackButton, Card, Divided, Message, RowSkeleton } from '@/components/ui';
+import { PlaceInfoForm } from '@/components/PlaceInfoForm';
+import { BackButton, Card, Divided, Message, RowSkeleton, usePhoto } from '@/components/ui';
+import { nameOfPoint } from '@/core/geocode';
 import { commonsPhoto, inLanguage, sheetPhotoWidth } from '@/core/landmarks';
 import { clockOf, openNow, parseOpeningHours, weekRows } from '@/core/openingHours';
-import { useLandmarks, usePlaceExtra, usePlaceTags, useWikiSummary } from '@/data/hooks';
+import { useCampuses, useCommunityInfo, useLandmarks, usePlaceExtra, usePlaceInfo, usePlaceTags, useRegion, useStudentEvents, useWikiSummary } from '@/data/hooks';
+import { INSTITUTION_COLORS, regionCities } from '@/core/student';
 import { POI_CATEGORIES, poiGlyphOf, type PoiCategory } from '@/map/style';
 import { POI_GLYPH_PATHS, type PoiGlyph } from '@/map/poiGlyphs';
 import { placeKey, useSettings } from '@/state/settings';
@@ -98,6 +108,24 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+function useHoursStatus(text: string | undefined) {
+  const { t } = useTranslation();
+  const rules = text ? parseOpeningHours(text) : null;
+  if (!rules) return null;
+  const now = new Date();
+  const state = openNow(rules, now);
+  const today = (now.getDay() + 6) % 7;
+  const allDay = (spans: [number, number][]) => spans.length === 1 && spans[0][0] === 0 && spans[0][1] >= 24 * 60;
+  const label = state.open
+    ? state.until === undefined || allDay(rules.find((rule) => rule.days.includes(today))?.spans ?? [])
+      ? t('spot.openAllDay')
+      : t('spot.openUntil', { time: clockOf(state.until) })
+    : state.from !== undefined
+      ? t('spot.opensAt', { time: clockOf(state.from) })
+      : t('spot.closedNow');
+  return { open: state.open, label };
+}
+
 function Hours({ text }: { text: string }) {
   const { t } = useTranslation();
   const rules = parseOpeningHours(text);
@@ -148,11 +176,12 @@ function Hours({ text }: { text: string }) {
   );
 }
 
-function AboutText({ text, wikiUrl, clamp }: { text: string; wikiUrl?: string; clamp: string }) {
+function AboutText({ text, wikiUrl, clamp, translated }: { text: string; wikiUrl?: string; clamp: string; translated?: boolean }) {
   const { t } = useTranslation();
   return (
     <>
       <p className={`${clamp} text-[15px] leading-relaxed`}>{text}</p>
+      {translated && <p className="mt-1.5 text-[12.5px] text-muted">{t('spot.translated')}</p>}
       {wikiUrl ? (
         <a href={wikiUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-[14px] font-semibold text-primary">
           {t('spot.readMore')}
@@ -164,43 +193,39 @@ function AboutText({ text, wikiUrl, clamp }: { text: string; wikiUrl?: string; c
   );
 }
 
-function Photo({ src, alt, about, wikiUrl }: { src: string; alt: string; about?: string; wikiUrl?: string }) {
-  const [ratio, setRatio] = useState<number | null>(null);
-  const tall = ratio !== null && ratio < 1.05;
-  const image = (
-    <img
-      src={src}
-      alt={alt}
-      decoding="async"
-      fetchPriority="high"
-      onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
-      className={tall ? 'h-full w-full rounded-[14px] object-cover' : 'w-full object-cover'}
-      style={tall ? undefined : { aspectRatio: ratio ? String(Math.max(ratio, 1.3)) : '16 / 10', maxHeight: 280 }}
-    />
-  );
-  if (tall) {
-    return (
-      <Card className="mb-3 flex gap-3 p-2">
-        <div className="w-[42%] shrink-0" style={{ aspectRatio: String(Math.max(ratio!, 0.62)) }}>
-          {image}
-        </div>
-        {about && (
-          <div className="min-w-0 flex-1 py-1.5 pr-1.5">
-            <AboutText text={about} wikiUrl={wikiUrl} clamp="line-clamp-[9]" />
-          </div>
-        )}
-      </Card>
-    );
-  }
+function Photo({ src, alt, ready }: { src: string; alt: string; ready: boolean }) {
   return (
-    <Card className="mb-3 overflow-hidden">
-      {image}
-      {about && (
-        <div className="px-4 py-3">
-          <AboutText text={about} wikiUrl={wikiUrl} clamp="line-clamp-6" />
-        </div>
-      )}
-    </Card>
+    <div data-sheet-drag className="relative mb-4 touch-none overflow-hidden rounded-[22px] bg-raised">
+      <img
+        src={ready ? src : undefined}
+        alt={ready ? alt : ''}
+        decoding="async"
+        fetchPriority="high"
+        className={`aspect-[16/10] w-full object-cover transition-opacity duration-300 ${ready ? 'opacity-100' : 'opacity-0'}`}
+        style={{ objectPosition: 'center 35%' }}
+      />
+      <div className="absolute top-2.5 left-2.5">
+        <BackButton />
+      </div>
+    </div>
+  );
+}
+
+function Action({ label, icon, onClick, href, external, tone = 'plain' }: { label: string; icon: ReactNode; onClick?: () => void; href?: string; external?: boolean; tone?: 'main' | 'plain' | 'on' }) {
+  const look = tone === 'main' ? 'primary-fill' : tone === 'on' ? 'bg-rose-500/12 text-rose-500' : 'bg-raised text-ink';
+  const body = (
+    <>
+      <span className={`grid size-12 place-items-center rounded-full ${look}`}>{icon}</span>
+      <span className="w-full truncate text-center text-[12px] leading-tight font-medium tracking-[-0.01em] text-muted">{label}</span>
+    </>
+  );
+  const className = 'press flex min-w-0 flex-col items-center gap-1.5';
+  if (href && !external) return <Link to={href} className={className}>{body}</Link>;
+  if (href) return <a href={href} target="_blank" rel="noopener noreferrer" className={className}>{body}</a>;
+  return (
+    <button type="button" onClick={onClick} className={className}>
+      {body}
+    </button>
   );
 }
 
@@ -216,10 +241,22 @@ export function PlacePage() {
   const landmark = source === 'wd' ? Object.values(landmarks ?? {}).flat().find((item) => item.id === id) : undefined;
   const osm = source === 'osm' ? `${type}(${id})` : null;
   const { data: tags, isLoading, isError } = usePlaceTags(osm);
+  const placeId = source === 'osm' && type ? `osm/${type}/${id}` : source === 'wd' ? `wd/${id}` : source === 'ovt' ? `ovt/${id}` : null;
+  const { data: community } = useCommunityInfo(placeId);
+  const { data: info } = usePlaceInfo(placeId);
+  const { data: campusData } = useCampuses(source === 'osm');
+  const campus = source === 'osm' ? campusData?.campuses.find((c) => c.osm === `${type}/${id}`) : undefined;
+  const institution = campus ? campusData?.institutions.find((inst) => inst.id === campus.institution) : undefined;
+  const { id: regionId, config: regionConfig } = useRegion();
+  const campusCities = regionCities(regionId, regionConfig.name);
+  const { events: regionEvents } = useStudentEvents(institution ? regionId : '', campusCities, []);
+  const campusEvents = institution ? regionEvents.filter((event) => event.institution === institution.id).length : 0;
+  const own = info?.tags ?? {};
+  const [editing, setEditing] = useState(false);
 
   const lat = landmark?.lat ?? Number(params.get('lat'));
   const lon = landmark?.lon ?? Number(params.get('lon'));
-  const name = (landmark ? inLanguage(landmark.name, i18n.language) : (tags?.[`name:${i18n.language}`] ?? tags?.name ?? params.get('name') ?? '')).split(';')[0].trim();
+  const name = (landmark ? inLanguage(landmark.name, i18n.language) : (tags?.[`name:${i18n.language}`] ?? tags?.name ?? params.get('name') ?? info?.name ?? '')).split(';')[0].trim();
   const category = categoryOf(params.get('cls') ?? '');
 
   const glyph = poiGlyphOf(params.get('cls') ?? '', params.get('sub') ?? '');
@@ -231,19 +268,24 @@ export function PlacePage() {
     return () => setFocus({});
   }, [lat, lon, setFocus, flyTo]);
 
-  const website = tags?.website ?? tags?.['contact:website'];
-  const phone = tags?.phone ?? tags?.['contact:phone'];
+  const website = tags?.website ?? tags?.['contact:website'] ?? community?.website ?? own.website ?? own['contact:website'] ?? info?.websites?.find((url) => /^https?:\/\//.test(url));
+  const phone = tags?.phone ?? tags?.['contact:phone'] ?? community?.phone ?? own.phone ?? own['contact:phone'] ?? info?.phones?.[0];
+  const email = tags?.email ?? tags?.['contact:email'] ?? own.email ?? info?.emails?.[0];
+  const socials = [...new Set([tags?.['contact:facebook'], tags?.['contact:instagram'], ...(info?.socials ?? [])].filter((url): url is string => !!url && /^https:\/\//.test(url)))].slice(0, 3);
+  const fromOverture = !!info && !tags?.website && !tags?.phone && ((!!info.websites?.length && website === info.websites.find((url) => /^https?:\/\//.test(url))) || (!!info.phones?.length && phone === info.phones[0]) || socials.some((url) => info.socials?.includes(url)));
 
-  const address = tags ? [[tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' '), [tags['addr:postcode'], tags['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '';
+  const address = tags ? [[tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' '), [tags['addr:postcode'], tags['addr:city']].filter(Boolean).join(' ')].filter(Boolean).join(', ') : source === 'ovt' ? (info?.detail ?? '') : '';
   const wiki = useWikiSummary({ wiki: landmark?.wiki, wikipedia: tags?.wikipedia, wikidata: landmark ? landmark.id : tags?.wikidata }, i18n.language);
 
   const extra = usePlaceExtra(website);
   const ownHours = extra.data?.hours && parseOpeningHours(extra.data.hours) ? extra.data.hours : undefined;
-  const hours = ownHours ?? tags?.opening_hours;
+  const hours = community?.hours ?? ownHours ?? tags?.opening_hours ?? own.opening_hours;
 
   const photoFile = landmark?.photo ?? (tags?.wikimedia_commons?.startsWith('File:') ? tags.wikimedia_commons.slice(5) : undefined);
-  const photo = photoFile ? commonsPhoto(photoFile, sheetPhotoWidth(), landmark?.thumb) : tags?.image?.startsWith('https://') ? tags.image : extra.data?.image;
-  const about = wiki.data?.extract ?? (landmark ? undefined : extra.data?.description);
+  const photo = community?.photos?.[0] ?? (photoFile ? commonsPhoto(photoFile, sheetPhotoWidth(), landmark?.thumb) : tags?.image?.startsWith('https://') ? tags.image : extra.data?.image);
+  const photoState = usePhoto(photo);
+  const shownPhoto = photoState === 'ok' || photoState === 'loading' ? photo : undefined;
+  const about = community?.description ?? wiki.data?.extract ?? (landmark ? undefined : extra.data?.description);
   const plan = new URLSearchParams({ view: 'plan', toLat: String(lat), toLon: String(lon), toName: name || t('plan.mapPoint') });
   const kind = landmark ? t('spot.landmark') : category ? t(`spot.category.${category}`) : '';
 
@@ -255,64 +297,111 @@ export function PlacePage() {
   const favorite = useSettings((s) => s.favoritePlaces.some((place) => placeKey(place.path) === placeKey(path)));
   const toggleFavorite = useSettings((s) => s.toggleFavoritePlace);
 
-  const credit = landmark
-    ? t('spot.photoBy', { author: landmark.credit.author, license: landmark.credit.license }).replace(/:\s*,\s*/, ': ').replace(/,\s*,/g, ',')
-    : photo && photo === extra.data?.image
-      ? t('spot.photoSite')
-      : null;
+  const fromCommunity = !!community && (shownPhoto === community.photos?.[0] || about === community.description || hours === community.hours);
+  const credit =
+    shownPhoto && shownPhoto === community?.photos?.[0]
+      ? null
+      : landmark && shownPhoto
+        ? t('spot.photoBy', { author: landmark.credit.author, license: landmark.credit.license }).replace(/:\s*,\s*/, ': ').replace(/,\s*,/g, ',')
+        : shownPhoto && shownPhoto === extra.data?.image
+          ? t('spot.photoSite')
+          : null;
+
+  const status = useHoursStatus(hours);
+  const iconTile = (
+    <span className="grid size-10 shrink-0 place-items-center rounded-[13px]" style={{ background: `${tint}1f`, color: tint }}>
+      {glyph && !landmark ? <GlyphIcon glyph={glyph} className="size-5" /> : <Icon className="size-5" />}
+    </span>
+  );
+  const save = () => toggleFavorite({ path, name: name || t('plan.mapPoint'), lat, lon, kind: kind || undefined });
+  const [shared, setShared] = useState(false);
+  const share = async () => {
+    const url = `https://maps.raitta.fi${location.pathname.replace(/^\/app/, '')}${location.search}`;
+    try {
+      if (navigator.share) await navigator.share({ title: name || t('plan.mapPoint'), url });
+      else {
+        await navigator.clipboard.writeText(url);
+        setShared(true);
+        window.setTimeout(() => setShared(false), 2000);
+      }
+    } catch {
+      return;
+    }
+  };
+  const nearAddress = useQuery({
+    queryKey: ['address-of', lat, lon],
+    queryFn: ({ signal }) => nameOfPoint({ lat, lon }, signal),
+    enabled: !address && !isLoading && source !== 'ovt' && Number.isFinite(lat) && Number.isFinite(lon),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const shownAddress = address || nearAddress.data || '';
+  const actions = [
+    <Action key="route" label={t('spot.route')} tone="main" href={`/routes?${plan}&start=1`} icon={<Compass className="size-5" />} />,
+    phone ? <Action key="call" label={t('spot.phone')} href={`tel:${phone.replaceAll(' ', '')}`} external icon={<Phone className="size-5" />} /> : null,
+    website ? <Action key="site" label={t('spot.website')} href={website} external icon={<Globe className="size-5" />} /> : null,
+    Number.isFinite(lat) ? (
+      <Action key="save" label={favorite ? t('spot.saved') : t('spot.save')} tone={favorite ? 'on' : 'plain'} onClick={save} icon={<Heart className="size-5" fill={favorite ? 'currentColor' : 'none'} />} />
+    ) : null,
+    <Action key="share" label={shared ? t('spot.copied') : t('spot.share')} onClick={() => void share()} icon={<Share2 className="size-5" />} />,
+  ].filter(Boolean);
+
+  if (editing && placeId) {
+    return <PlaceInfoForm place={placeId} name={name || t('plan.mapPoint')} lat={Number.isFinite(lat) ? lat : undefined} lon={Number.isFinite(lon) ? lon : undefined} onClose={() => setEditing(false)} />;
+  }
 
   return (
     <>
-      <div data-sheet-drag className="flex touch-none items-center gap-3 pb-3">
-        <BackButton />
-        <span className="grid size-11 shrink-0 place-items-center rounded-2xl" style={{ background: `${tint}1f`, color: tint }}>
-          {glyph && !landmark ? <GlyphIcon glyph={glyph} className="size-5.5" /> : <Icon className="size-5.5" />}
-        </span>
+      {shownPhoto && <Photo src={shownPhoto} alt={name} ready={photoState === 'ok'} />}
+
+      <div data-sheet-drag={shownPhoto ? undefined : true} className="mb-4 flex touch-none items-start gap-3 px-1">
+        {!shownPhoto && <BackButton />}
+        {!shownPhoto && iconTile}
         <div className="min-w-0 flex-1">
-          {kind && (
-            <p className="text-[12px] font-semibold tracking-wide uppercase" style={{ color: tint }}>
-              {kind}
-            </p>
-          )}
-          <h1 className="text-[19px] leading-tight font-bold tracking-tight">{name || t('plan.mapPoint')}</h1>
+          <h1 className="text-[23px] leading-[1.15] font-bold tracking-[-0.015em] text-balance">{name || t('plan.mapPoint')}</h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-muted">
+            {kind && (
+              <span className="inline-flex items-center gap-1.5">
+                {shownPhoto && (
+                  <span className="grid size-5 place-items-center rounded-[6px]" style={{ background: `${tint}24`, color: tint }}>
+                    {glyph && !landmark ? <GlyphIcon glyph={glyph} className="size-3.5" /> : <Icon className="size-3.5" />}
+                  </span>
+                )}
+                {kind}
+              </span>
+            )}
+            {kind && status && <span aria-hidden>·</span>}
+            {status && <span className={`font-semibold ${status.open ? 'text-success' : 'text-rose-600 dark:text-rose-400'}`}>{status.label}</span>}
+          </div>
+          {subtitle && <p className="mt-1 text-[14px] text-muted first-letter:uppercase">{subtitle}</p>}
         </div>
-        {Number.isFinite(lat) && (
-          <button
-            type="button"
-            aria-pressed={favorite}
-            aria-label={favorite ? t('spot.unfavorite') : t('spot.favorite')}
-            onClick={() => toggleFavorite({ path, name: name || t('plan.mapPoint'), lat, lon, kind: kind || undefined })}
-            className={`press grid size-11 shrink-0 place-items-center rounded-full ${favorite ? 'bg-rose-500/12 text-rose-500' : 'bg-raised text-muted'}`}
-          >
-            <Heart className="size-5.5" fill={favorite ? 'currentColor' : 'none'} />
-          </button>
-        )}
       </div>
 
-      {subtitle && <p className="-mt-1 mb-3 px-1 text-[14px] text-muted first-letter:uppercase">{subtitle}</p>}
-      <div className="mb-3 flex gap-2">
-        <Link to={`/routes?${plan}&start=1`} className="primary-fill press flex h-12 flex-1 items-center justify-center gap-2 rounded-full font-semibold">
-          <Compass className="size-5 shrink-0" />
-          {t('stop.directions')}
+      <div className="mb-4 grid gap-1 px-1" style={{ gridTemplateColumns: `repeat(${actions.length}, minmax(0, 1fr))` }}>
+        {actions}
+      </div>
+
+      {institution && (
+        <Link
+          to={`/student?${new URLSearchParams({ institution: institution.id })}`}
+          className="press mb-4 flex items-center gap-3 rounded-[20px] px-4 py-3.5 text-white"
+          style={{ background: `linear-gradient(135deg, ${INSTITUTION_COLORS[institution.type]}, ${INSTITUTION_COLORS[institution.type]}cc)` }}
+        >
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white/20">
+            <CalendarDays className="size-5.5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16.5px] font-bold">{t('student.eventsOf', { name: institution.short })}</span>
+            <span className="block truncate text-[13px] text-white/85">{campusEvents ? t('student.upcoming', { count: campusEvents }) : t('student.eventsHint')}</span>
+          </span>
+          <ChevronRight className="size-5 shrink-0 text-white/85" />
         </Link>
-        {website && (
-          <a href={website} target="_blank" rel="noopener noreferrer" aria-label={t('spot.website')} className="press grid size-12 place-items-center rounded-full bg-raised text-primary">
-            <Globe className="size-5" />
-          </a>
-        )}
-        {phone && (
-          <a href={`tel:${phone.replaceAll(' ', '')}`} aria-label={t('spot.phone')} className="press grid size-12 place-items-center rounded-full bg-raised text-primary">
-            <Phone className="size-5" />
-          </a>
-        )}
-      </div>
+      )}
 
-      {photo && <Photo src={photo} alt={name} about={about} wikiUrl={wiki.data?.url} />}
-
-      {about && !photo && (
-        <Card className="mb-3 px-4 py-3">
-          <AboutText text={about} wikiUrl={wiki.data?.url} clamp="line-clamp-6" />
-        </Card>
+      {about && (
+        <div className="mb-4 px-1">
+          <AboutText text={about} wikiUrl={wiki.data?.url} clamp="line-clamp-5" translated={about === wiki.data?.extract && !!wiki.data?.translatedFrom} />
+        </div>
       )}
 
       {osm && isLoading && <RowSkeleton rows={2} />}
@@ -322,13 +411,13 @@ export function PlacePage() {
           <Hours text={hours} />
         </Card>
       )}
-      {(address || phone || website) && (
+      {(shownAddress || phone || website || email || socials.length > 0) && (
         <Card>
           <Divided>
-            {address && (
-              <InfoRow icon={<MapPin className="size-5" />} action={<CopyButton text={address} />}>
+            {shownAddress && (
+              <InfoRow icon={<MapPin className="size-5" />} action={<CopyButton text={shownAddress} />}>
                 <span className="block text-[13px] text-muted">{t('spot.address')}</span>
-                {address}
+                {shownAddress}
               </InfoRow>
             )}
             {phone && (
@@ -345,10 +434,35 @@ export function PlacePage() {
                 </a>
               </InfoRow>
             )}
+            {email && (
+              <InfoRow icon={<Mail className="size-5" />} action={<CopyButton text={email} />}>
+                <a href={`mailto:${email}`} className="font-medium break-all text-primary">
+                  {email}
+                </a>
+              </InfoRow>
+            )}
+            {socials.map((url) => (
+              <InfoRow key={url} icon={<Link2 className="size-5" />}>
+                <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium break-all text-primary">
+                  {/facebook\.com/.test(url) ? 'Facebook' : /instagram\.com/.test(url) ? 'Instagram' : /tiktok\.com/.test(url) ? 'TikTok' : url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}
+                </a>
+              </InfoRow>
+            ))}
           </Divided>
         </Card>
       )}
-      <p className="mt-3 px-1 text-center text-[12px] text-muted">{[credit, osm ? t('spot.source') : null].filter(Boolean).join(' · ')}</p>
+      {placeId && (
+        <button type="button" onClick={() => setEditing(true)} className="press mt-3 flex w-full items-center gap-3 rounded-[20px] bg-raised px-4 py-3.5 text-left">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary">
+            <PencilLine className="size-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">{t('contribute.add')}</span>
+            <span className="block text-[13px] text-muted">{t('contribute.hint')}</span>
+          </span>
+        </button>
+      )}
+      <p className="mt-3 px-1 text-center text-[12px] text-muted">{[credit, fromCommunity ? t('contribute.community') : null, osm ? t('spot.source') : null, fromOverture || source === 'ovt' ? 'Overture Maps' : null].filter(Boolean).join(' · ')}</p>
     </>
   );
 }

@@ -71,6 +71,9 @@ export interface Vehicle {
   
   trip?: string;
   
+  start?: string;
+  origin?: string;
+
   onward: OnwardCall[];
 }
 

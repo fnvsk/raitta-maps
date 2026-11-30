@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Flag } from '@/components/Flag';
 import { useSheetSnap } from '@/components/Panel';
+import { isFestiveSeason } from '@/components/Festive';
 import { BackButton, Card, Divided, SectionTitle, Segmented, SupportButton, Toggle } from '@/components/ui';
 import type { WalkingPace } from '@/core/raptor';
 import { useRegion } from '@/data/hooks';
@@ -20,6 +21,10 @@ export function SettingsPage() {
   const setFocus = useUi((s) => s.setFocus);
   const theme = useSettings((s) => s.theme);
   const setTheme = useSettings((s) => s.setTheme);
+  const festive = useSettings((s) => s.festive);
+  const setFestive = useSettings((s) => s.setFestive);
+  const snow = useSettings((s) => s.snow);
+  const setSnow = useSettings((s) => s.setSnow);
   const noLocation = useSettings((s) => s.noLocation);
   const setNoLocation = useSettings((s) => s.setNoLocation);
   const setLanguage = useSettings((s) => s.setLanguage);
@@ -105,6 +110,13 @@ export function SettingsPage() {
           { value: 'dark', label: t('settings.themeDark') },
         ]}
       />
+
+      {isFestiveSeason() && (
+        <Card className="mt-2 px-3 py-1">
+          <Toggle label={t('festive.setting')} checked={festive} onChange={() => setFestive(!festive)} />
+          {festive && <Toggle label={t('festive.snow')} checked={snow} onChange={() => setSnow(!snow)} />}
+        </Card>
+      )}
 
       <SectionTitle>{t('settings.location')}</SectionTitle>
       <Card className="mb-1 px-3 py-1">

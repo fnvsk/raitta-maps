@@ -57,6 +57,19 @@ interface SettingsState {
   travel: Travel;
   
   driveVoice: boolean;
+
+  student: boolean;
+  festive: boolean;
+  setFestive: (festive: boolean) => void;
+  snow: boolean;
+  setSnow: (snow: boolean) => void;
+  studentSeen: boolean;
+  studentInstitutions: string[];
+  studentSaved: string[];
+  toggleStudentSaved: (id: string) => void;
+  setStudent: (student: boolean) => void;
+  meetStudent: () => void;
+  setStudentInstitutions: (ids: string[]) => void;
   
   noLocation: boolean;
   setOnboarded: () => void;
@@ -108,6 +121,18 @@ export const useSettings = create<SettingsState>()(
       travel: 'transit',
       driveVoice: true,
       noLocation: false,
+      student: false,
+      festive: true,
+      setFestive: (festive) => set({ festive }),
+      snow: true,
+      setSnow: (snow) => set({ snow }),
+      studentSeen: false,
+      studentInstitutions: [],
+      studentSaved: [],
+      toggleStudentSaved: (id) => set((s) => ({ studentSaved: s.studentSaved.includes(id) ? s.studentSaved.filter((saved) => saved !== id) : [...s.studentSaved, id].slice(-200) })),
+      setStudent: (student) => set({ student }),
+      meetStudent: () => set((s) => (s.studentSeen ? s : { studentSeen: true, student: true })),
+      setStudentInstitutions: (studentInstitutions) => set({ studentInstitutions }),
       setOnboarded: () => set({ onboarded: true }),
       setLanguage: (language) => set({ language }),
       setTheme: (theme) => set({ theme }),

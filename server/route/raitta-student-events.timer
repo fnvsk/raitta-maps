@@ -1,0 +1,10 @@
+[Unit]
+Description=RAITTA: refresh student events
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:0/15
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

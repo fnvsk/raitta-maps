@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { unzipSync } from 'fflate';
+import { matchShapes } from './match-shapes.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REGIONS = JSON.parse(readFileSync(join(ROOT, 'src', 'core', 'regions.json'), 'utf8'));
@@ -11,7 +12,7 @@ const CACHE_MAX_AGE_MS = 24 * 3600 * 1000;
 
 const SHARD_TARGET_BYTES = 256 * 1024;
 
-const SHAPE_TOLERANCE_DEG = 0.00005;
+const SHAPE_TOLERANCE_M = 2;
 const FEED_FILES = new Set([
   'calendar.txt',
   'calendar_dates.txt',
@@ -123,6 +124,13 @@ function modeOf(routeType) {
   if (type === 2 || (type >= 100 && type < 200)) return 'train';
   if (type === 4 || type === 1000) return 'ferry';
   return 'bus';
+}
+
+function simplifyMetres(points, toleranceM) {
+  if (points.length < 3) return points;
+  const k = Math.cos((points[0][1] * Math.PI) / 180);
+  const kept = new Set(simplify(points.map(([x, y], i) => [x * k, y, i]), toleranceM / 111_320).map((p) => p[2]));
+  return points.filter((_, i) => kept.has(i));
 }
 
 function simplify(points, tolerance) {
@@ -365,14 +373,28 @@ async function buildRegion(region) {
     if (!set) shapesByLine.set(p.line, (set = new Set()));
     set.add(p.shape);
   }
+  const modeOfShape = new Map();
+  for (const p of patternList) modeOfShape.set(p.shape, lines.get(p.line)?.mode);
+  const published = new Map();
+  for (const ids of shapesByLine.values())
+    for (const id of ids) {
+      const pts = shapes.get(id);
+      if (!pts || published.has(id)) continue;
+      pts.sort((a, b) => a[0] - b[0]);
+      published.set(id, pts.map((p) => [p[1], p[2]]));
+    }
+  const onRoads = await matchShapes(published, (id) => modeOfShape.get(id), {
+    cacheFile: join(ROOT, '.cache', 'matched', `${region.id}.json`),
+    railsFile: join(ROOT, '.cache', 'rails.json'),
+    log: (text) => console.log(`${region.id}:${text}`),
+  });
   const shapeEntries = [];
   for (const [line, ids] of shapesByLine) {
     const lineShapes = {};
     for (const id of ids) {
-      const pts = shapes.get(id);
+      const pts = onRoads.get(id);
       if (!pts) continue;
-      pts.sort((a, b) => a[0] - b[0]);
-      lineShapes[id] = simplify(pts.map((p) => [p[1], p[2]]), SHAPE_TOLERANCE_DEG).map(([x, y]) => [
+      lineShapes[id] = simplifyMetres(pts, SHAPE_TOLERANCE_M).map(([x, y]) => [
         Number(x.toFixed(5)),
         Number(y.toFixed(5)),
       ]);

@@ -62,11 +62,45 @@ export async function fetchWalkDistances(from: LatLon, to: LatLon[], signal?: Ab
   }
 }
 
+const SHORE_SLACK_M = 25;
+
+const metersBetween = (a: [number, number], b: [number, number]) => {
+  const lat = ((a[1] + b[1]) / 2) * (Math.PI / 180);
+  const dx = (b[0] - a[0]) * 111_320 * Math.cos(lat);
+  const dy = (b[1] - a[1]) * 110_540;
+  return Math.hypot(dx, dy);
+};
+
+export function endNearest(route: WalkingRoute, to: LatLon): WalkingRoute {
+  const { path } = route;
+  if (path.length < 3) return route;
+  const target: [number, number] = [to.lon, to.lat];
+  let best = path.length - 1;
+  let bestGap = metersBetween(path[best], target);
+  for (let i = 0; i < path.length; i++) {
+    const gap = metersBetween(path[i], target);
+    if (gap + SHORE_SLACK_M < bestGap) {
+      best = i;
+      bestGap = gap;
+    }
+  }
+  if (best === path.length - 1) return route;
+  let kept = 0;
+  let total = 0;
+  for (let i = 1; i < path.length; i++) {
+    const step = metersBetween(path[i - 1], path[i]);
+    total += step;
+    if (i <= best) kept += step;
+  }
+  const share = total ? kept / total : 1;
+  return { meters: route.meters * share, seconds: route.seconds * share, path: path.slice(0, best + 1) };
+}
+
 export async function fetchWalkingRoute(from: LatLon, to: LatLon, signal?: AbortSignal): Promise<WalkingRoute> {
   try {
-    return await fromValhalla(from, to, signal);
+    return endNearest(await fromValhalla(from, to, signal), to);
   } catch (error) {
     if (signal?.aborted) throw error;
-    return fromFossgis(from, to, signal);
+    return endNearest(await fromFossgis(from, to, signal), to);
   }
 }

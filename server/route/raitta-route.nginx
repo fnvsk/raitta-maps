@@ -1,4 +1,5 @@
 limit_req_zone $binary_remote_addr zone=raitta_route:10m rate=30r/s;
+limit_req_zone $binary_remote_addr zone=raitta_translate:1m rate=20r/m;
 
 proxy_cache_path /var/cache/raitta-flights levels=1 keys_zone=raitta_flights:1m max_size=50m inactive=24h use_temp_path=off;
 map $upstream_http_content_length $raitta_flights_empty {
@@ -62,6 +63,50 @@ server {
 #TLS         proxy_read_timeout 30s;
 #TLS     }
 #TLS
+#TLS     location ~ ^/(search|nearby|place|fuel\.json|search-health)$ {
+#TLS         if ($request_method = OPTIONS) {
+#TLS             return 204;
+#TLS         }
+#TLS         limit_req zone=raitta_route burst=100 nodelay;
+#TLS         proxy_pass http://127.0.0.1:8003;
+#TLS         proxy_read_timeout 15s;
+#TLS     }
+#TLS
+#TLS     location = /translate {
+#TLS         if ($request_method = OPTIONS) {
+#TLS             return 204;
+#TLS         }
+#TLS         limit_req zone=raitta_translate burst=10 nodelay;
+#TLS         proxy_pass http://127.0.0.1:8003;
+#TLS         proxy_read_timeout 40s;
+#TLS     }
+#TLS
+#TLS     location ~ "^/events/[a-z]+\.(fi|en)\.json$" {
+#TLS         root /var/www/raitta-route;
+#TLS         expires 5m;
+#TLS     }
+#TLS
+#TLS     location = /events/helsinki {
+#TLS         limit_req zone=raitta_route burst=20 nodelay;
+#TLS         proxy_set_header Host api.hel.fi;
+#TLS         proxy_set_header User-Agent "RAITTA/1.0 (https://raitta.fi)";
+#TLS         proxy_set_header Accept-Encoding "";
+#TLS         proxy_set_header Cookie "";
+#TLS         proxy_set_header Origin "";
+#TLS         proxy_ssl_server_name on;
+#TLS         rewrite ^ "/linkedevents/v1/event/?text=opiskelija&start=today&page_size=40&include=location&sort=start_time" break;
+#TLS         proxy_pass https://api.hel.fi;
+#TLS         proxy_cache raitta_flights;
+#TLS         proxy_cache_valid 200 30m;
+#TLS         proxy_cache_lock on;
+#TLS         proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+#TLS         proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;
+#TLS         proxy_hide_header Set-Cookie;
+#TLS         proxy_hide_header Access-Control-Allow-Origin;
+#TLS         proxy_read_timeout 20s;
+#TLS         expires 30m;
+#TLS     }
+#TLS
 #TLS     location /data/ {
 #TLS         root /var/www/raitta-data;
 #TLS         add_header Access-Control-Allow-Origin "*" always;
@@ -112,3 +157,37 @@ server {
 #TLS         return 404;
 #TLS     }
 #TLS }
+
+server {
+    listen 127.0.0.1:8091;
+    server_name raitta-outbound;
+    access_log off;
+
+    proxy_ssl_server_name on;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header User-Agent "RAITTA/1.0 (https://raitta.fi)";
+    proxy_set_header Accept-Encoding "";
+    proxy_set_header Cookie "";
+    proxy_read_timeout 25s;
+
+    location = /fuel {
+        proxy_set_header Host www.fuel-prices.eu;
+        proxy_pass https://www.fuel-prices.eu/Finland/llms.txt;
+    }
+
+    location = /mymemory {
+        proxy_set_header Host api.mymemory.translated.net;
+        proxy_pass https://api.mymemory.translated.net/get;
+    }
+
+    location = /deepl {
+        include /etc/nginx/raitta-deepl.conf;
+        proxy_set_header Host api-free.deepl.com;
+        proxy_pass https://api-free.deepl.com/v2/translate;
+    }
+
+    location / {
+        return 404;
+    }
+}

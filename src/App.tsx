@@ -7,6 +7,8 @@ import { Shell } from '@/components/Shell';
 import { DEFAULT_LANGUAGE } from '@/i18n';
 import { useResumeLocation } from '@/map/location';
 import { AirportPage } from '@/pages/AirportPage';
+import { AreaPage } from '@/pages/AreaPage';
+import { StudentPage } from '@/pages/StudentPage';
 import { SchemePage } from '@/pages/SchemePage';
 import { SchemeSite } from '@/pages/SchemeSite';
 import { FavoritesPage } from '@/pages/FavoritesPage';
@@ -108,6 +110,8 @@ export function App() {
             <Route path="charging" element={<ChargingPage />} />
             <Route path="charging/:id" element={<ChargerPage />} />
             <Route path="road/:id" element={<RoadEventPage />} />
+            <Route path="area" element={<AreaPage />} />
+            <Route path="student" element={<StudentPage />} />
             <Route path="place/:source/:id" element={<PlacePage />} />
             <Route path="airport/:iata" element={<AirportPage />} />
             <Route path="scheme/:kind" element={<SchemePage />} />

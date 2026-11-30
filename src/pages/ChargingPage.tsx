@@ -144,7 +144,7 @@ function SiteRow({ site, meters, data, status }: { site: ChargerSite; meters: nu
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <StatusPill site={site} status={status} />
           {plugs.map(([label, plug]) => (
-            <span key={label} className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-muted ring-1 ring-hairline">
+            <span key={label} className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[12.5px] font-medium text-muted bg-raised">
               <PlugIcon plug={plug} className="size-3.5" />
               {label}
             </span>

@@ -1,4 +1,5 @@
 import { siteUrl } from '@/platform';
+import { ROUTE_SERVER } from './driving';
 import { distanceM } from './geo';
 import type { LatLon } from './types';
 
@@ -116,7 +117,45 @@ export async function fetchStationDetails(osm: string, signal?: AbortSignal): Pr
   return toDetails((await res.json()) as Record<string, string>);
 }
 
+interface ServerStation {
+  name: string;
+  detail: string;
+  lat: number;
+  lon: number;
+  osm?: string;
+  m?: number;
+}
+
 export async function fetchFuelStations(near: LatLon, signal?: AbortSignal): Promise<FuelStation[]> {
+  try {
+    const params = new URLSearchParams({ lat: String(near.lat), lon: String(near.lon), tag: 'amenity:fuel', radius: String(SEARCH_RADIUS_KM), limit: String(MAX_STATIONS) });
+    const timeout = AbortSignal.timeout(2500);
+    const res = await fetch(`${ROUTE_SERVER}/nearby?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (!res.ok) throw new Error(String(res.status));
+    const found = (await res.json()) as ServerStation[];
+    if (found.length) {
+      return found
+        .filter((station) => station.name)
+        .map((station) => {
+          const [type, id] = station.osm?.split('/') ?? [];
+          return {
+            id: id ?? `${station.lat},${station.lon}`,
+            name: station.name,
+            address: station.detail,
+            lat: station.lat,
+            lon: station.lon,
+            meters: station.m ?? distanceM(near, station),
+            osm: type && id ? `${type}(${id})` : undefined,
+          };
+        });
+    }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  return fetchPhotonStations(near, signal);
+}
+
+async function fetchPhotonStations(near: LatLon, signal?: AbortSignal): Promise<FuelStation[]> {
   const params = new URLSearchParams({
     lat: String(near.lat),
     lon: String(near.lon),

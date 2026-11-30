@@ -184,7 +184,7 @@ function TrainPlanner() {
             type="button"
             aria-label={t('plan.swap')}
             onClick={() => { setFrom(to); setTo(from); }}
-            className="press absolute top-1/2 right-12 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-card shadow-sm ring-1 ring-hairline"
+            className="press absolute top-1/2 right-12 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-card shadow-sm"
           >
             <ArrowDownUp className="size-[18px] text-muted" />
           </button>

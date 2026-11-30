@@ -21,6 +21,8 @@ interface RawJourney {
   speed?: string;
   delay?: string;
   destinationShortName?: string;
+  originShortName?: string;
+  originAimedDepartureTime?: string;
   onwardCalls?: RawCall[];
 }
 
@@ -45,6 +47,8 @@ export function parseVehicle(raw: RawJourney, modeOf: (line: string) => Mode | u
     speedKmh: Number(raw.speed) || 0,
     delaySec: parseDelay(raw.delay),
     destinationStop: raw.destinationShortName ?? '',
+    start: /^\d{4}$/.test(raw.originAimedDepartureTime ?? '') ? raw.originAimedDepartureTime : undefined,
+    origin: raw.originShortName,
     onward: (raw.onwardCalls ?? []).map(parseCall).filter((c): c is OnwardCall => c !== null),
   };
 }

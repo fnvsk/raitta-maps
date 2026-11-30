@@ -1,0 +1,22 @@
+[Unit]
+Description=RAITTA search, places and fuel prices
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/raitta-search/raitta-search serve /opt/raitta-search/index.bin 127.0.0.1:8003 /var/lib/raitta-search
+EnvironmentFile=-/etc/raitta-search.env
+DynamicUser=yes
+StateDirectory=raitta-search
+Restart=always
+RestartSec=3
+MemoryHigh=380M
+MemoryMax=520M
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

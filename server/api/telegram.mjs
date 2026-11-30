@@ -1,3 +1,6 @@
+import { head, put } from '@vercel/blob';
+import { cityKey } from './_student-sources.mjs';
+
 const SITE = 'https://raitta.fi';
 
 const PARTY_EFFECT = '5046509860389126442';
@@ -7,6 +10,8 @@ const clean = (value) => value?.trim().replace(/^["']|["']$/g, '');
 const TOKEN = clean(process.env.TELEGRAM_BOT_TOKEN);
 
 const SECRET = clean(process.env.TELEGRAM_WEBHOOK_SECRET);
+const MODERATOR = clean(process.env.FEEDBACK_CHAT_ID) || '6575276233';
+const MAX_SHOWN_PHOTOS = 6;
 
 const EMOJI_IDS = {
   logo: ['🔵', '5424609034185516934'],
@@ -139,11 +144,106 @@ async function call(method, body) {
   if (!res.ok) console.error(method, res.status, await res.text());
 }
 
+async function blobJson(pathname) {
+  try {
+    const { url } = await head(pathname);
+    const res = await fetch(`${url}?fresh=${Date.now()}`);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+const MAX_EVENTS = 300;
+
+async function moderateEvent(query, action, id) {
+  const answer = (text) => call('answerCallbackQuery', { callback_query_id: query.id, text });
+  const pending = await blobJson(`student-events/pending/${id}.json`);
+  if (!pending) return answer('Событие не найдено');
+  if (pending.handled) return answer('Уже обработано');
+  const save = (path, value) =>
+    put(path, JSON.stringify(value), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json', cacheControlMaxAge: 60 });
+  if (action === 'ok') {
+    const path = `student-events/live/${cityKey(pending.city)}.json`;
+    const now = Date.now();
+    const list = ((await blobJson(path)) ?? []).filter((event) => Date.parse(event.end ?? event.start) > now - 3600 * 1000 && event.id !== pending.id);
+    const { at, handled, ...event } = pending;
+    list.push(event);
+    list.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    await save(path, list.slice(0, MAX_EVENTS));
+  }
+  await save(`student-events/pending/${id}.json`, { ...pending, handled: action });
+  await call('editMessageReplyMarkup', {
+    chat_id: query.message.chat.id,
+    message_id: query.message.message_id,
+    reply_markup: { inline_keyboard: [[{ text: action === 'ok' ? '✅ Опубликовано' : '❌ Отклонено', callback_data: 'se:done' }]] },
+  });
+  return answer(action === 'ok' ? 'Опубликовано' : 'Отклонено');
+}
+
+export async function moderate(query) {
+  const event = /^se:(ok|no):([\w-]{6,40})$/.exec(query.data ?? '');
+  if (event) {
+    if (String(query.message?.chat?.id ?? '') !== MODERATOR) return call('answerCallbackQuery', { callback_query_id: query.id, text: 'Нет доступа' });
+    return moderateEvent(query, event[1], event[2]);
+  }
+  const match = /^pi:(ok|no):([\w-]{6,40})$/.exec(query.data ?? '');
+  if (!match) return;
+  const answer = (text) => call('answerCallbackQuery', { callback_query_id: query.id, text });
+  if (String(query.message?.chat?.id ?? '') !== MODERATOR) return answer('Нет доступа');
+  const [, action, id] = match;
+  const pending = await blobJson(`place-info/pending/${id}.json`);
+  if (!pending) return answer('Заявка не найдена');
+  if (pending.handled) return answer('Уже обработано');
+  const handled = () =>
+    put(`place-info/pending/${id}.json`, JSON.stringify({ ...pending, handled: action }), {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+      cacheControlMaxAge: 60,
+    });
+  const done = (label) =>
+    call('editMessageReplyMarkup', {
+      chat_id: query.message.chat.id,
+      message_id: query.message.message_id,
+      reply_markup: { inline_keyboard: [[{ text: label, callback_data: 'pi:done' }]] },
+    });
+  if (action === 'no') {
+    await handled();
+    await done('❌ Отклонено');
+    return answer('Отклонено');
+  }
+  const key = pending.place.replaceAll('/', '-');
+  const live = (await blobJson(`place-info/live/${key}.json`)) ?? {};
+  const merged = {
+    ...live,
+    ...Object.fromEntries(['hours', 'description', 'phone', 'website'].filter((k) => pending[k]).map((k) => [k, pending[k]])),
+    photos: [...(pending.photos ?? []), ...(live.photos ?? [])].slice(0, MAX_SHOWN_PHOTOS),
+    updated: Date.now(),
+  };
+  await put(`place-info/live/${key}.json`, JSON.stringify(merged), {
+    access: 'public',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: 'application/json',
+    cacheControlMaxAge: 60,
+  });
+  await handled();
+  await done('✅ Опубликовано');
+  return answer('Опубликовано');
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
 
   if (!TOKEN || !SECRET) return res.status(503).end();
   if (req.headers['x-telegram-bot-api-secret-token'] !== SECRET) return res.status(401).end();
+
+  if (req.body?.callback_query) {
+    await moderate(req.body.callback_query);
+    return res.status(200).end();
+  }
 
   const message = req.body?.message;
   if (!message?.chat || message.chat.type !== 'private') return res.status(200).end();

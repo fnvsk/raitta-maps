@@ -28,7 +28,7 @@ async function call(method, body) {
   console.log(`${method}: ok`);
 }
 
-await call('setWebhook', { url: WEBHOOK, secret_token: secret, allowed_updates: ['message'], drop_pending_updates: true });
+await call('setWebhook', { url: WEBHOOK, secret_token: secret, allowed_updates: ['message', 'callback_query'], drop_pending_updates: true });
 
 const EMAIL = 'online@raitta.fi';
 const DEVELOPER = '@raitta';

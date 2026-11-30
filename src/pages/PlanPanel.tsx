@@ -22,6 +22,7 @@ import {
   Utensils,
   X,
   type LucideIcon,
+  Search,
 } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -76,7 +77,9 @@ import {
   useWalkingRoute,
   useCarRoutes,
   useStreetWalks,
+  useVehicles,
 } from '@/data/hooks';
+import { applyLive, vehicleKeys, type LiveJourney } from '@/core/liveJourneys';
 import { startLocating, useReferencePoint } from '@/map/location';
 import { primaryMode } from '@/map/MapView';
 import { useSettings } from '@/state/settings';
@@ -164,6 +167,16 @@ function areaFromBounds(bounds: Bounds): SearchArea {
 function areaOfView(): SearchArea | null {
   const viewport = useUi.getState().viewport;
   return viewport ? areaFromBounds(viewport) : null;
+}
+
+const RIDER_SEARCH_REACH_KM = 60;
+
+function areaOfSearch(): SearchArea | null {
+  const view = areaOfView();
+  const rider = useUi.getState().location;
+  if (!rider) return view;
+  if (view && distanceM(view, rider) > RIDER_SEARCH_REACH_KM * 1000) return view;
+  return { lat: rider.lat, lon: rider.lon, radiusKm: Math.max(3, view?.radiusKm ?? 3) };
 }
 
 function BrandTile({ brand, large }: { brand: Brand; large?: boolean }) {
@@ -321,7 +334,7 @@ function PlaceField({
   const kindSearch = !!(category || brand);
   const [area, setArea] = useState<SearchArea | null>(null);
   useEffect(() => {
-    setArea(searching ? areaOfView() : null);
+    setArea(searching ? areaOfSearch() : null);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searching, kindId]);
@@ -359,7 +372,7 @@ function PlaceField({
           const chain = brandOf(p.name);
 
           const label = chain ? (p.detail.split(',')[0] || p.name) : p.name;
-          return { id: p.id, name: label, lat: p.lat, lon: p.lon, icon: `result-pin|${chain ? chain.id : `kind:${p.cashIn !== undefined ? (p.cashIn ? 'atmin' : 'atm') : p.kind}`}${index === 0 && kindSearch ? '|near' : ''}` };
+          return { id: p.id, name: label, lat: p.lat, lon: p.lon, icon: `result-pin|${chain ? chain.id : `kind:${p.cashIn !== undefined ? (p.cashIn ? 'atmin' : 'atm') : category ? `cat-${category.id}` : p.kind}`}${index === 0 && kindSearch ? '|near' : ''}` };
         }),
       );
     else if (ui.searchPins) ui.setSearchPins(null);
@@ -401,6 +414,24 @@ function PlaceField({
   const rememberPlace = useSettings((s) => s.rememberPlace);
   const forgetPlaces = useSettings((s) => s.forgetPlaces);
   const shownRecent = query.trim() ? [] : recent.slice(0, MAX_SHOWN_RECENT);
+
+  const showOnMap = () => {
+    input.current?.blur();
+    useUi.getState().setSearchSummary({ query: query.trim(), count: pinned.length });
+    useUi.getState().setSnap('mini');
+  };
+  const cleared = useUi((s) => s.searchCleared);
+  const clearedSeen = useRef(cleared);
+  useEffect(() => {
+    if (cleared === clearedSeen.current) return;
+    clearedSeen.current = cleared;
+    setQuery('');
+  }, [cleared]);
+  useEffect(() => {
+    const ui = useUi.getState();
+    if (!searching && ui.searchSummary) ui.setSearchSummary(null);
+    else if (searching && ui.searchSummary && ui.searchSummary.count !== pinned.length) ui.setSearchSummary({ query: query.trim(), count: pinned.length });
+  }, [searching, pinned.length, query]);
 
   const choose = (next: Place, detail: string) => {
     setQuery('');
@@ -444,6 +475,16 @@ function PlaceField({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && pinned.length) {
+                e.preventDefault();
+                showOnMap();
+              }
+            }}
+            enterKeyHint="search"
+            onFocus={() => {
+              if (!window.matchMedia('(min-width: 768px)').matches) useUi.getState().setSnap('full');
+            }}
             placeholder={t('plan.chooseStop')}
             aria-label={label}
             autoFocus={autoFocus}
@@ -456,10 +497,18 @@ function PlaceField({
       {!place && (results.length > 0 || airportHits.length > 0 || lineResults.length > 0 || allowLocation || !!places?.length || shownRecent.length > 0 || kindSearch) && (
         <div className="px-1 pt-2 pb-1">
           {kindSearch && (
-            <p className="flex items-center justify-between px-2 pt-2 pb-1 text-[12px] font-bold tracking-wide text-muted uppercase">
-              {t('search.nearby')}
-              {nearbyLoading && <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
-            </p>
+            <div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1">
+              <p className="flex items-center gap-2 text-[12px] font-bold tracking-wide text-muted uppercase">
+                {t('search.nearby')}
+                {nearbyLoading && <span className="size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
+              </p>
+              {pinned.length > 0 && (
+                <button type="button" onClick={showOnMap} className="press flex h-8 items-center gap-1.5 rounded-full bg-primary-soft px-3 text-[13px] font-semibold text-primary">
+                  <MapPin className="size-3.5" />
+                  {t('search.showOnMap')}
+                </button>
+              )}
+            </div>
           )}
           {atms && (
             <div className="flex gap-1.5 px-2 pb-1.5">
@@ -857,6 +906,33 @@ function TrainOptions({ from, to, at }: { from: string; to: string; at: number }
 
 const walkMinutesOf = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 
+const LIVE_WINDOW_MS = 2 * 3600 * 1000;
+const SHOWN_DELAY_S = 60;
+
+function LiveChip({ journey }: { journey: LiveJourney }) {
+  const { t } = useTranslation();
+  const live = journey.live;
+  if (!live) return null;
+  const first = live.delays.find((d) => d !== null) ?? 0;
+  const minutes = Math.round(Math.abs(first) / 60);
+  const [label, tone] = live.missed
+    ? [t('plan.mayMiss'), 'text-rose-600 dark:text-rose-400']
+    : first >= SHOWN_DELAY_S
+      ? [t('plan.liveLate', { count: minutes }), 'text-amber-600 dark:text-amber-400']
+      : first <= -SHOWN_DELAY_S
+        ? [t('plan.liveEarly', { count: minutes }), 'text-sky-600 dark:text-sky-400']
+        : [t('plan.liveOnTime'), 'text-success'];
+  return (
+    <span className={`inline-flex items-center gap-1.5 font-semibold ${tone}`}>
+      <span className="relative flex size-2">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-50" />
+        <span className="relative inline-flex size-2 rounded-full bg-current" />
+      </span>
+      {label}
+    </span>
+  );
+}
+
 function JourneyCard({
   journey,
   dayStart,
@@ -868,7 +944,7 @@ function JourneyCard({
   onSelect,
   zones,
 }: {
-  journey: Journey;
+  journey: LiveJourney;
 
   zones: string | null;
   dayStart: number;
@@ -931,6 +1007,7 @@ function JourneyCard({
             {live && wait < COUNTDOWN_LIMIT_MIN && (
               <span className="font-semibold text-primary">{wait <= 0 ? t('plan.leaveNow') : t('plan.leaveIn', { count: wait })}</span>
             )}
+            <LiveChip journey={journey} />
             <span className="text-muted">{changes === 0 ? t('plan.direct') : changes === 1 ? t('plan.oneChange') : t('plan.changes', { count: changes })}</span>
             {zones && <ZoneChip zones={zones} />}
             {later.length > 0 && <span className="tabular text-muted">{t('plan.later', { times: later.map(clock).join(', ') })}</span>}
@@ -945,7 +1022,12 @@ function JourneyCard({
                     <LineBadge line={leg.line} mode={modeOf(leg.line)} size="sm" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold">{t('plan.legDetail', { from: stops[leg.from].name, time: clock(leg.departure) })}</span>
+                    <span className="block truncate font-semibold">
+                      {t('plan.legDetail', { from: stops[leg.from].name, time: clock(leg.departure) })}
+                      {Math.abs(journey.live?.delays[i] ?? 0) >= SHOWN_DELAY_S && (
+                        <s className="tabular ml-1.5 font-normal text-muted">{clock(leg.departure - (journey.live?.delays[i] ?? 0))}</s>
+                      )}
+                    </span>
                     <span className="block truncate text-muted">
                       {t('plan.getOffAt', { stop: stops[leg.to].name })} · <span className="tabular">{clock(leg.arrival)}</span>
                     </span>
@@ -1128,7 +1210,9 @@ export function PlanPanel({
   initialFrom,
   ride,
   startTyping = false,
+  arriveTarget,
 }: {
+  arriveTarget?: number;
   initialTo?: string;
   initialPoint?: { name: string; point: LatLon };
   initialFrom?: { name: string; point: LatLon };
@@ -1148,8 +1232,8 @@ export function PlanPanel({
   const { point, isRider, isFar } = useReferencePoint();
   const now = useNow(CLOCK_MS);
 
-  const [departAt, setDepartAt] = useKeptState<number | null>('departAt', null);
-  const [timeMode, setTimeMode] = useKeptState<TimeMode>('timeMode', 'depart');
+  const [departAt, setDepartAt] = useKeptState<number | null>('departAt', arriveTarget && arriveTarget > Date.now() ? arriveTarget : null);
+  const [timeMode, setTimeMode] = useKeptState<TimeMode>('timeMode', arriveTarget && arriveTarget > Date.now() ? 'arrive' : 'depart');
   const arriveBy = timeMode === 'arrive' && departAt !== null;
 
   const around = timeMode === 'depart' && departAt !== null;
@@ -1246,7 +1330,15 @@ export function PlanPanel({
           : planJourneys(network, starts, origin, destination, seconds, { pace, all, walks });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [network, starts, origin?.lat, origin?.lon, destination?.lat, destination?.lon, at, pace, arriveBy, around, nowMinute, rideLegs, all, walks, walksSettled]);
-  const journeys = useMemo(() => orderJourneys(planned, order), [planned, order]);
+  const { data: liveVehicles } = useVehicles();
+  const liveKeys = useMemo(() => vehicleKeys(liveVehicles ?? []), [liveVehicles]);
+  const liveWindow = Math.abs(at - now) < LIVE_WINDOW_MS;
+  const journeys = useMemo((): LiveJourney[] => {
+    const live = network && liveWindow ? applyLive(planned, network, liveKeys, Math.floor((now - day.startMs) / 1000)) : planned;
+    const ordered = orderJourneys(live, order) as LiveJourney[];
+    return [...ordered.filter((journey) => !journey.live?.missed), ...ordered.filter((journey) => journey.live?.missed)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planned, order, network, liveKeys, liveWindow, nowMinute]);
 
   useEffect(() => {
     const nextChange = journeys.length ? day.startMs + Math.min(...journeys.map((j) => j.leaveAt)) * 1000 : plannedAt + EMPTY_REPLAN_MS;
@@ -1410,6 +1502,8 @@ export function PlanPanel({
         }
       : undefined;
 
+  const searchSummary = useUi((s) => s.searchSummary);
+  const miniSearch = !!searchSummary && snap === 'mini' && !desktop;
   if (drive) return <DrivePanel />;
   if (trip && network && stops) return <TripPanel network={network} stops={stops} />;
 
@@ -1455,7 +1549,19 @@ export function PlanPanel({
   return (
     <>
       {elsewhereDialog}
-      <Card className="mb-3 p-1.5">
+      {miniSearch && searchSummary && (
+        <div className="mb-3 flex items-center gap-2">
+          <button type="button" onClick={() => setSnap('half')} className="press flex h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-raised px-4 text-left">
+            <Search className="size-[18px] shrink-0 text-primary" />
+            <span className="truncate font-semibold">{searchSummary.query}</span>
+            <span className="shrink-0 text-[14px] text-muted">{t('search.found', { count: searchSummary.count })}</span>
+          </button>
+          <button type="button" aria-label={t('common.close')} onClick={() => useUi.getState().clearSearch()} className="press grid size-12 shrink-0 place-items-center rounded-full bg-raised">
+            <X className="size-[18px] text-muted" />
+          </button>
+        </div>
+      )}
+      <Card className={`mb-3 p-1.5 ${miniSearch ? 'hidden' : ''}`}>
         <div className="relative">
         <PlaceField label={t('plan.from')} marker="border-[3.5px] border-primary" place={from} allowLocation={!from && !isFar} onChange={setFrom} />
 
@@ -1491,7 +1597,7 @@ export function PlanPanel({
               setFrom(to);
               setTo(from);
             }}
-            className="press absolute top-1/2 right-12 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-card shadow-sm ring-1 ring-hairline"
+            className="press absolute top-1/2 right-12 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full bg-card shadow-sm"
           >
             <ArrowDownUp className="size-[18px] text-muted" />
           </button>

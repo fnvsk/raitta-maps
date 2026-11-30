@@ -11,6 +11,16 @@ const MIN_LANDMARK_ZOOM = 12;
 const MAX_INSTANCES = 800;
 const LANDMARK_RANGE_M = 40_000;
 
+const MIN_CAMPUS_ZOOM = 13;
+const MAX_CAMPUSES = 300;
+const CAMPUS_RANGE_M = 25_000;
+
+export interface ModelCampus {
+  lon: number;
+  lat: number;
+  type: 'university' | 'amk';
+}
+
 export interface ModelVehicle {
   lon: number;
   lat: number;
@@ -21,6 +31,7 @@ export interface ModelVehicle {
 interface ModelLayerOptions {
   dark: boolean;
   vehicles: () => ModelVehicle[];
+  campuses?: () => ModelCampus[];
 }
 
 type Part = THREE.BufferGeometry;
@@ -289,6 +300,32 @@ const COPPER = '#5E9B86';
 const BRICK = '#9E4C36';
 const PLASTER = '#F4F1E8';
 
+const TASSEL = '#F7C948';
+const CAMPUS_HOVER_M = 30;
+const CAMPUS_SPIN = 0.45;
+const CAMPUS_BOB_M = 1.4;
+const CAMPUS_GLOW_M = 24;
+const CAMPUS_COLORS: Record<ModelCampus['type'], { board: string; cap: string; glow: string }> = {
+  university: { board: '#5B5BF0', cap: '#3F3CC9', glow: '#6366F1' },
+  amk: { board: '#14B8A6', cap: '#0E8C80', glow: '#14B8A6' },
+};
+
+function mortarboard(type: ModelCampus['type']) {
+  const { board, cap } = CAMPUS_COLORS[type];
+  const half = 14;
+  const corner = half * Math.SQRT2;
+  return merge([
+    column(8.4, 9.4, 6.4, 0, cap, 0, 0, 40),
+    column(9.4, 9.6, 0.7, 6.4, cap, 0, 0, 40),
+    paint(new THREE.BoxGeometry(half * 2, half * 2, 1.5).rotateZ(Math.PI / 4).translate(0, 0, 7.85), board),
+    paint(new THREE.BoxGeometry(half * 2 - 1, half * 2 - 1, 0.16).rotateZ(Math.PI / 4).translate(0, 0, 8.66), cap),
+    column(1.5, 1.5, 1, 8.6, TASSEL, 0, 0, 20),
+    paint(new THREE.BoxGeometry(corner - 1, 0.5, 0.4).translate((corner - 1) / 2, 0, 8.9), TASSEL),
+    paint(new THREE.CylinderGeometry(0.34, 0.34, 6.6, 8).rotateX(Math.PI / 2).translate(corner - 0.6, 0, 5.6), TASSEL),
+    column(1.9, 0.5, 3.8, 0.2, TASSEL, corner - 0.6, 0, 14),
+  ]);
+}
+
 const LANDMARKS: { name: string; lat: number; lon: number; rotation?: number; build: () => Part }[] = [
   {
     name: 'Näsinneula',
@@ -404,7 +441,7 @@ const LANDMARKS: { name: string; lat: number; lon: number; rotation?: number; bu
   },
 ];
 
-export function createModelLayer({ dark, vehicles }: ModelLayerOptions): CustomLayerInterface {
+export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions): CustomLayerInterface {
   let map: MapLibre;
   let renderer: THREE.WebGLRenderer;
   const scene = new THREE.Scene();
@@ -461,6 +498,23 @@ export function createModelLayer({ dark, vehicles }: ModelLayerOptions): CustomL
     return { ...landmark, mesh, mercator: MercatorCoordinate.fromLngLat([landmark.lon, landmark.lat]) };
   });
 
+  const campusFleets = (Object.keys(CAMPUS_COLORS) as ModelCampus['type'][]).map((type) => {
+    const mesh = new THREE.InstancedMesh(mortarboard(type), material, MAX_CAMPUSES);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    world.add(mesh);
+    const halo = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(CAMPUS_GLOW_M, 40),
+      new THREE.MeshBasicMaterial({ map: softDisc(), color: CAMPUS_COLORS[type].glow, transparent: true, opacity: dark ? 0.75 : 0.5, depthWrite: false }),
+      MAX_CAMPUSES,
+    );
+    (halo.material as THREE.MeshBasicMaterial).side = THREE.DoubleSide;
+    halo.frustumCulled = false;
+    halo.count = 0;
+    world.add(halo);
+    return { type, mesh, halo };
+  });
+
   const tint = new THREE.Color();
   const instance = new THREE.Object3D();
   const modeColors = Object.fromEntries(
@@ -480,6 +534,11 @@ export function createModelLayer({ dark, vehicles }: ModelLayerOptions): CustomL
       for (const { body, parts } of fleets.values()) for (const mesh of [body, ...parts]) mesh.geometry.dispose();
       lampMaterial.dispose();
       for (const { mesh } of landmarks) mesh.geometry.dispose();
+      for (const { mesh, halo } of campusFleets) {
+        mesh.geometry.dispose();
+        halo.geometry.dispose();
+        (halo.material as THREE.Material).dispose();
+      }
       glow.geometry.dispose();
       vehicleMaterial.dispose();
       material.dispose();
@@ -550,6 +609,39 @@ export function createModelLayer({ dark, vehicles }: ModelLayerOptions): CustomL
         }
         if (body.instanceColor) body.instanceColor.needsUpdate = true;
       }
+
+      const campusScale = Math.min(3.2, Math.max(1, 2 ** (16.2 - zoom)));
+      const seconds = performance.now() / 1000;
+      let campusesDrawn = 0;
+      for (const { type, mesh, halo } of campusFleets) {
+        let count = 0;
+        if (zoom >= MIN_CAMPUS_ZOOM) {
+          for (const campus of campuses?.() ?? []) {
+            if (campus.type !== type || count >= MAX_CAMPUSES) continue;
+            const point = MercatorCoordinate.fromLngLat([campus.lon, campus.lat]);
+            const [x, y] = toLocal(point.x, point.y);
+            if (Math.hypot(x, y) > CAMPUS_RANGE_M) continue;
+            const phase = (campus.lat * 977 + campus.lon * 613) % (Math.PI * 2);
+            instance.position.set(x, y, (CAMPUS_HOVER_M + Math.sin(seconds * 1.6 + phase) * CAMPUS_BOB_M) * campusScale);
+            instance.rotation.set(0.08 * Math.sin(seconds * 1.1 + phase), 0, seconds * CAMPUS_SPIN + phase);
+            instance.scale.setScalar(campusScale);
+            instance.updateMatrix();
+            mesh.setMatrixAt(count, instance.matrix);
+            instance.position.set(x, y, 0.3);
+            instance.rotation.set(0, 0, 0);
+            instance.scale.setScalar(campusScale * (1 + 0.06 * Math.sin(seconds * 1.6 + phase)));
+            instance.updateMatrix();
+            halo.setMatrixAt(count, instance.matrix);
+            count++;
+          }
+        }
+        mesh.count = count;
+        halo.count = count;
+        mesh.instanceMatrix.needsUpdate = true;
+        halo.instanceMatrix.needsUpdate = true;
+        campusesDrawn += count;
+      }
+      if (campusesDrawn) map.triggerRepaint();
 
       glow.count = glowing;
       glow.instanceMatrix.needsUpdate = true;

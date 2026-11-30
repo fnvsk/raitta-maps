@@ -5,6 +5,7 @@ import {
   setWorkerUrl,
   type ExpressionSpecification,
   type FilterSpecification,
+  type GeoJSONSource,
   type Point,
   type PointLike,
 } from 'maplibre-gl';
@@ -13,9 +14,12 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import type { Campuses } from '@/core/student';
 import type { Mode, Stop, Vehicle } from '@/core/types';
-import { useAllShapes, useExtraPlaces, useLandmarks, useRoadReports, useSpeedCameras, useLineIndex, usePatterns, useRail, useRegion, useRoadEvents, useShapes, useStopIndex, useStops, useVehicles } from '@/data/hooks';
+import { useAllShapes, useCampuses, useExtraPlaces, useLandmarks, useRoadReports, useSpeedCameras, useLineIndex, usePatterns, useRail, useRegion, useRoadEvents, useShapes, useStopIndex, useStops, useVehicles } from '@/data/hooks';
+import { Snowfall } from '@/components/Festive';
+import { dataUrl } from '@/platform';
 import { useSettings } from '@/state/settings';
 import { useUi, type DriveCamera } from '@/state/ui';
 import { blendBearing } from '@/core/driving';
@@ -24,8 +28,10 @@ import { useIsDesktop, useResolvedTheme } from '@/theme';
 import { addAppLayers, MODE_COLORS, setSource, setWideView, SIGHT_ZOOMS } from './layers';
 import { buildStyle } from './style';
 import { installPinchZoom } from './pinchZoom';
-import { provideVehicleIcon } from './vehicleIcons';
+import { campusIconId, provideVehicleIcon } from './vehicleIcons';
+import { lineTracker, type LineTracker } from './lineTrack';
 import { railSnapper } from './railSnap';
+import { smoothed } from './smooth';
 import { eventRank, signPoint } from '@/core/roadEvents';
 import { inLanguage, osmOfFeature } from '@/core/landmarks';
 import { fetchAreaOutline } from '@/core/areas';
@@ -45,12 +51,14 @@ const FINLAND_BOUNDS: [number, number, number, number] = [18.5, 58.8, 32.5, 70.6
 
 const TRAINS_BOUNDS: [number, number, number, number] = [14, 53, 37, 71.5];
 const TAP_TOLERANCE_PX = 12;
-const INTERACTIVE = ['airports', 'airports-minor', 'search-pins', 'fuel-pins', 'charger-pins', 'road-signs', 'road-signs-minor', 'vehicles', 'favorite-places', 'landmarks', 'landmarks-mid', 'landmarks-near', 'route-stops-dot', 'stops-dot', 'car-alt-line', 'poi-brands', 'poi', 'poi-extra', 'place-label'];
+const INTERACTIVE = [
+  'campuses','airports', 'airports-minor', 'search-pins', 'fuel-pins', 'charger-pins', 'road-signs', 'road-signs-minor', 'vehicles', 'favorite-places', 'landmarks', 'landmarks-mid', 'landmarks-near', 'route-stops-dot', 'stops-dot', 'car-alt-line', 'poi-brands', 'poi', 'poi-extra', 'place-label'];
 
-const DETAIL_PAGE = /\/(place|fuel|charging|road|airport|stops|vehicle|trains\/station)\//;
+const DETAIL_PAGE = /\/(place|fuel|charging|road|airport|stops|vehicle|trains\/station)\/|\/area$/;
 const OSM_LETTERS = { n: 'node', w: 'way', r: 'relation' } as const;
 
 const PLACES_VIEW_DEG = 0.15;
+const TRACKS_VIEW_DEG = 0.6;
 const PINS = ['airports', 'airports-minor', 'search-pins', 'fuel-pins', 'charger-pins', 'road-signs', 'road-signs-minor', 'vehicles', 'favorite-places', 'landmarks', 'landmarks-mid', 'landmarks-near'];
 const PITCH_3D = 58;
 
@@ -112,10 +120,19 @@ export function MapView() {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibre | null>(null);
   const animator = useRef<VehicleAnimator | null>(null);
+  const campusesRef = useRef<Campuses | undefined>(undefined);
+  const campusesShownRef = useRef(false);
   const [styleVersion, setStyleVersion] = useState(0);
 
   const styleReady = useRef(false);
   const navigate = useNavigate();
+  const routePath = useLocation().pathname;
+  const onAreaPage = routePath.endsWith('/area');
+  const wasOnAreaPage = useRef(onAreaPage);
+  useEffect(() => {
+    if (wasOnAreaPage.current && !onAreaPage) useUi.getState().setAreaOutline(null);
+    wasOnAreaPage.current = onAreaPage;
+  }, [onAreaPage]);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   const { i18n } = useTranslation();
@@ -278,11 +295,12 @@ export function MapView() {
         const name = String(hit.properties[`name:${themeRef.current.language}`] ?? hit.properties.name ?? '');
         const [lon, lat] = (hit.geometry as GeoJSON.Point).coordinates;
         if (name) {
-          void fetchAreaOutline(String(hit.properties.name ?? name), { lat, lon })
+          void fetchAreaOutline(String(hit.properties.name ?? name), { lat, lon }, undefined, themeRef.current.language)
             .then((area) => {
               if (!area) return;
               useUi.getState().setAreaOutline({ ...area, name });
               useUi.getState().fitTo(area.bbox);
+              navigateRef.current('/area', { replace: DETAIL_PAGE.test(window.location.pathname) || window.location.pathname.endsWith('/area') });
             })
             .catch(() => {});
         }
@@ -296,6 +314,12 @@ export function MapView() {
       else if (hit.layer.id.startsWith('airports')) openDetail(`/airport/${hit.properties.iata}`);
       else if (hit.layer.id === 'search-pins') useUi.getState().pickPin(String(hit.properties.id));
       else if (hit.layer.id === 'favorite-places') openDetail(String(hit.properties.path));
+      else if (hit.layer.id === 'campuses') {
+        const [type, id] = String(hit.properties.osm ?? '').split('/');
+        const at = (hit.geometry as GeoJSON.Point).coordinates;
+        if (type && id) openDetail(`/place/osm/${type}/${id}?${new URLSearchParams({ name: String(hit.properties.name ?? ''), cls: 'amenity', sub: 'university', lat: String(at[1]), lon: String(at[0]) })}`);
+        else openDetail('/student');
+      }
       else if (hit.layer.id.startsWith('landmarks')) openDetail(`/place/wd/${hit.properties.id}`);
       else if (hit.layer.id === 'poi-extra') {
         const osm = String(hit.properties.osm ?? '');
@@ -434,20 +458,23 @@ export function MapView() {
   const cityShapes = useAllShapes(!trainsMode);
   const cityPace = useMemo(() => {
     if (!cityShapes) return CITY_PACE;
-    const byLine = new Map<string, ReturnType<typeof railSnapper> | null>();
+    const dirOfShape = new Map((patterns ?? []).map((pattern) => [pattern.shape, pattern.dir]));
+    const byLine = new Map<string, LineTracker | null>();
     return {
       ...CITY_PACE,
-      along: (from: [number, number], to: [number, number], vehicle: Vehicle) => {
-        let snap = byLine.get(vehicle.line);
-        if (snap === undefined) {
+      follow: (vehicle: Vehicle) => {
+        let tracker = byLine.get(vehicle.line);
+        if (tracker === undefined) {
           const shapes = cityShapes[vehicle.line];
-          snap = shapes ? railSnapper(Object.values(shapes), CITY_OFF_LINE_M) : null;
-          byLine.set(vehicle.line, snap);
+          tracker = shapes
+            ? lineTracker(Object.fromEntries(Object.entries(shapes).map(([id, points]) => [id, smoothed(points as [number, number][])])), (shape) => dirOfShape.get(shape), CITY_OFF_LINE_M)
+            : null;
+          byLine.set(vehicle.line, tracker);
         }
-        return snap ? snap(from, to) : null;
+        return tracker;
       },
     };
-  }, [cityShapes]);
+  }, [cityShapes, patterns]);
   useEffect(() => {
     if (shownVehicles && styleVersion && styleReady.current) animator.current?.update(shownVehicles, trainsMode ? trainPace : cityPace);
   }, [shownVehicles, styleVersion, trainsMode, trainPace, cityPace]);
@@ -738,7 +765,17 @@ export function MapView() {
           (v) => (v.mode === 'bus' ? buses : rail) && (shown ? shown.includes(v.line) : !hidden.includes(v.line)),
         );
       };
-      map.addLayer(createModelLayer({ dark: themeRef.current.dark, vehicles }), 'vehicles');
+      const campuses = () => {
+        const { studentInstitutions } = useSettings.getState();
+        if (!campusesShownRef.current) return [];
+        const data = campusesRef.current;
+        if (!data) return [];
+        const types = new Map(data.institutions.map((inst) => [inst.id, inst.type]));
+        return data.campuses
+          .filter((campus) => !studentInstitutions.length || studentInstitutions.includes(campus.institution))
+          .map((campus) => ({ lat: campus.lat, lon: campus.lon, type: types.get(campus.institution) ?? 'university' }));
+      };
+      map.addLayer(createModelLayer({ dark: themeRef.current.dark, vehicles, campuses }), 'vehicles');
     });
     return () => {
       cancelled = true;
@@ -757,7 +794,7 @@ export function MapView() {
         type: 'FeatureCollection',
         features: trip.rides.map(({ line, path }) => ({
           type: 'Feature',
-          geometry: { type: 'LineString', coordinates: path },
+          geometry: { type: 'LineString', coordinates: smoothed(path as [number, number][]) },
           properties: { color: colorOf(line) },
         })),
       });
@@ -788,7 +825,7 @@ export function MapView() {
       type: 'FeatureCollection',
       features: paths.map((coordinates) => ({
         type: 'Feature',
-        geometry: { type: 'LineString', coordinates },
+        geometry: { type: 'LineString', coordinates: smoothed(coordinates as [number, number][]) },
         properties: { color },
       })),
     });
@@ -1008,6 +1045,69 @@ export function MapView() {
     });
   }, [extraPlaces, styleVersion]);
 
+  const tracksWanted = !!viewport && viewport.north - viewport.south < TRACKS_VIEW_DEG;
+  const tracksLoaded = useRef(0);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !tracksWanted || tracksLoaded.current === styleVersion || !map.getSource('tracks')) return;
+    tracksLoaded.current = styleVersion;
+    (map.getSource('tracks') as GeoJSONSource).setData(dataUrl('tracks.json'));
+  }, [tracksWanted, styleVersion]);
+
+  const studentMode = useSettings((s) => s.student);
+  const onStudentPage = routePath.startsWith('/student');
+  const campusesShown = studentMode && routePath !== '/' && routePath !== '';
+  campusesShownRef.current = campusesShown;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleVersion) return;
+    for (const id of ['poi', 'poi-brands', 'poi-extra']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', onStudentPage ? 'none' : 'visible');
+  }, [onStudentPage, styleVersion]);
+  const studentPicks = useSettings((s) => s.studentInstitutions);
+  const { data: campusData } = useCampuses(studentMode);
+  campusesRef.current = campusData;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleVersion || !map.getSource('campuses')) return;
+    const institutions = new Map((campusData?.institutions ?? []).map((inst) => [inst.id, inst]));
+    const shown = campusesShown ? (campusData?.campuses ?? []).filter((campus) => !studentPicks.length || studentPicks.includes(campus.institution)) : [];
+    setSource(map, 'campuses', {
+      type: 'FeatureCollection',
+      features: shown.flatMap((campus) => {
+        const inst = institutions.get(campus.institution);
+        if (!inst) return [];
+        return [
+          {
+            type: 'Feature' as const,
+            geometry: { type: 'Point' as const, coordinates: [campus.lon, campus.lat] },
+            properties: { id: campus.id, name: campus.name, osm: campus.osm ?? '', icon: campusIconId(inst.type, inst.short), rank: inst.type === 'university' ? 0 : 1 },
+          },
+        ];
+      }),
+    });
+  }, [campusData, campusesShown, studentPicks, styleVersion]);
+
+  const mapPick = useUi((s) => s.mapPick);
+  const [pickAt, setPickAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapPick?.active) {
+      setPickAt(null);
+      return;
+    }
+    const place = () => {
+      const point = map.project(map.getCenter());
+      setPickAt({ x: point.x, y: point.y });
+    };
+    place();
+    map.on('move', place);
+    map.on('resize', place);
+    return () => {
+      map.off('move', place);
+      map.off('resize', place);
+    };
+  }, [mapPick?.active]);
+
   const meMarker = useRef<Marker | null>(null);
   useEffect(() => {
     const map = mapRef.current;
@@ -1031,8 +1131,39 @@ export function MapView() {
   return (
     <div id="map-root" className="absolute inset-0 bg-bg">
       <div ref={container} className="h-full w-full" />
-      {areaOutline && <AreaChip name={areaOutline.name} />}
+      <Snowfall />
+      {areaOutline && !onAreaPage && !mapPick?.active && <AreaChip name={areaOutline.name} />}
+      {mapPick?.active && pickAt && <MapPickOverlay at={pickAt} onDone={() => {
+        const center = mapRef.current?.getCenter();
+        useUi.getState().finishMapPick(center ? { lat: center.lat, lon: center.lng } : null);
+      }} />}
     </div>
+  );
+}
+
+function MapPickOverlay({ at, onDone }: { at: { x: number; y: number }; onDone: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className="pointer-events-none absolute z-20" style={{ left: at.x, top: at.y, transform: 'translate(-50%, -100%)' }}>
+        <svg width="44" height="56" viewBox="0 0 44 56" aria-hidden="true" className="drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)]">
+          <path d="M22 2C11.5 2 3 10.4 3 20.8 3 34.5 22 54 22 54s19-19.5 19-33.2C41 10.4 32.5 2 22 2Z" fill="#2478F2" stroke="#fff" strokeWidth="3" />
+          <circle cx="22" cy="21" r="7" fill="#fff" />
+        </svg>
+      </div>
+      <div className="pointer-events-none absolute z-20 size-2 rounded-full bg-black/40" style={{ left: at.x - 4, top: at.y - 4 }} />
+      <div className="safe-top pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
+        <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-[22px] bg-card p-2 pl-4 shadow-xl">
+          <span className="min-w-0 flex-1 text-[14px] leading-snug font-medium">{t('student.pickHint')}</span>
+          <button type="button" onClick={() => useUi.getState().finishMapPick(null)} className="press h-10 shrink-0 rounded-full bg-raised px-4 text-[14px] font-semibold">
+            {t('common.close')}
+          </button>
+          <button type="button" onClick={onDone} className="press primary-fill h-10 shrink-0 rounded-full px-5 text-[14px] font-semibold">
+            {t('student.done')}
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 

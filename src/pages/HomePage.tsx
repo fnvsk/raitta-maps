@@ -3,6 +3,7 @@ import { emblemOf } from '@/core/emblems';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { FestiveBanner } from '@/components/Festive';
 import { useSheetSnap } from '@/components/Panel';
 import { Card, Divided, SupportButton, useModes, WhereTo } from '@/components/ui';
 import { useRegion } from '@/data/hooks';
@@ -16,8 +17,9 @@ const SHOWN_RECENT = 4;
 
 function ModeCards() {
   const modes = useModes();
-  const main = modes.filter((mode) => !mode.extra);
+  const main = modes.filter((mode) => !mode.extra && !mode.wide);
   const extras = modes.filter((mode) => mode.extra);
+  const wide = modes.filter((mode) => mode.wide);
   return (
     <nav className="mb-4">
       <div className="grid grid-cols-2 gap-2.5">
@@ -26,7 +28,7 @@ function ModeCards() {
             key={mode.paths[0]}
             to={mode.to}
             aria-label={`${mode.label}: ${mode.hint}`}
-            className={`press surface-card relative h-[88px] overflow-hidden rounded-[20px] bg-gradient-to-br ${mode.tint} to-transparent px-3 pt-2.5 ring-1 ring-inset ring-hairline`}
+            className={`press relative h-[88px] overflow-hidden rounded-[22px] bg-gradient-to-br ${mode.tint} px-3.5 pt-3`}
           >
             <span className="relative z-10 block truncate text-[16px] leading-tight font-bold">{mode.label}</span>
             <img
@@ -45,7 +47,7 @@ function ModeCards() {
               key={mode.paths[0]}
               to={mode.to}
               aria-label={`${mode.label}: ${mode.hint}`}
-              className={`press surface-card relative flex h-[76px] flex-col items-center justify-end gap-1 overflow-hidden rounded-[18px] bg-gradient-to-b ${mode.tint} to-transparent px-1.5 pb-2 ring-1 ring-inset ring-hairline`}
+              className={`press relative flex h-[76px] flex-col items-center justify-end gap-1 overflow-hidden rounded-[20px] bg-gradient-to-b ${mode.tint} px-1.5 pb-2`}
             >
               <img src={mode.art} alt="" draggable={false} className="pointer-events-none h-[38px] w-auto max-w-full object-contain drop-shadow-[0_3px_5px_rgb(10_20_50/0.22)]" />
               <span className="w-full truncate text-center text-[13px] leading-tight font-bold">{mode.label}</span>
@@ -53,6 +55,23 @@ function ModeCards() {
           ))}
         </div>
       )}
+      {wide.map((mode) => (
+        <Link
+          key={mode.paths[0]}
+          to={mode.to}
+          aria-label={`${mode.label}: ${mode.hint}`}
+          className={`press relative mt-2.5 flex h-[92px] items-center overflow-hidden rounded-[22px] bg-gradient-to-br ${mode.tint} pr-28 pl-4`}
+        >
+          <span className="relative z-10 min-w-0">
+            <span className="flex items-center gap-2">
+              <span className="truncate text-[18px] leading-tight font-bold">{mode.label}</span>
+              {mode.beta && <span className="shrink-0 rounded-full bg-indigo-500 px-2 py-0.5 text-[11px] font-extrabold tracking-wide text-white uppercase">Beta</span>}
+            </span>
+            <span className="mt-1 block truncate text-[13.5px] text-muted">{mode.hint}</span>
+          </span>
+          <img src={mode.art} alt="" draggable={false} className="pointer-events-none absolute right-2 -bottom-2 h-[100px] w-auto object-contain drop-shadow-[0_4px_8px_rgb(10_20_50/0.25)]" />
+        </Link>
+      ))}
     </nav>
   );
 }
@@ -70,8 +89,7 @@ export function HomePage() {
   const driving = useDrive((s) => s.drive !== null);
 
   useEffect(() => {
-    setFocus({ roadEvents: true });
-    return () => setFocus({});
+    setFocus({});
   }, [setFocus]);
 
   const plan = (place: (typeof recent)[number]) =>
@@ -110,6 +128,7 @@ export function HomePage() {
       </div>
 
       <div className={`transition-opacity duration-300 ${snap === 'mini' ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
+      <FestiveBanner />
       <ModeCards />
 
       <div className="mb-4">

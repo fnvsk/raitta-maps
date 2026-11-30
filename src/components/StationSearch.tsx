@@ -34,7 +34,7 @@ export function StationSearch({
             onFrom(to);
             onTo(from);
           }}
-          className="press absolute top-1/2 right-11 z-10 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-card shadow-sm ring-1 ring-hairline"
+          className="press absolute top-1/2 right-11 z-10 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-card shadow-sm"
         >
           <ArrowDownUp className="size-4 text-muted" />
         </button>

@@ -12,6 +12,10 @@ import { fetchRoadReports, type FixedCamera } from '@/core/roadReports';
 import { fetchSpeedLimits } from '@/core/speedLimits';
 import { closurePolygons, fetchCarRoutes, isClosure, type CarRoute } from '@/core/driving';
 import { fetchFuelStations, fetchReportedPrices, fetchStationDetails, type FuelPrices, type FuelStation, type ReportedPrices } from '@/core/fuel';
+import { fetchCommunityInfo } from '@/core/community';
+import { translateText } from '@/core/translate';
+import { fetchCityEvents, fetchCommunityEvents, fetchRegionEvents, type Campus, type Campuses } from '@/core/student';
+import { ROUTE_SERVER } from '@/core/driving';
 import { searchAtms, searchBrand, searchCategory, searchPlaces } from '@/core/geocode';
 import { distanceM, KESKUSTORI } from '@/core/geo';
 import { buildJourneyShape, journeyWalks, type PathPoint } from '@/core/journeyPath';
@@ -31,8 +35,8 @@ import i18n from '@/i18n';
 const POLL_MS = 4_000;
 const DEPARTURES_POLL_MS = 15_000;
 const DEPARTURE_HORIZON_MS = 3 * 3600 * 1000;
-const PLACE_DEBOUNCE_MS = 250;
-const PLACE_MIN_CHARS = 3;
+const PLACE_DEBOUNCE_MS = 160;
+const PLACE_MIN_CHARS = 1;
 
 const MAX_WALK_ROUTE_M = 1_300_000;
 
@@ -400,7 +404,97 @@ export function usePlaceTags(osm: string | null) {
   });
 }
 
-export const useFuelPrices = () => useQuery(staticQuery<FuelPrices>('fuel.json'));
+export const useCampuses = (enabled = true) => useQuery({ ...staticQuery<Campuses>('campuses.json'), enabled });
+
+export function useStudentEvents(region: string, cities: string[], campuses: Campus[]) {
+  const language = i18n.language;
+  const combined = useQuery({
+    queryKey: ['region-events', region, language],
+    queryFn: ({ signal }) => fetchRegionEvents(region, language, signal),
+    enabled: !!region,
+    staleTime: 15 * 60 * 1000,
+    refetchInterval: 15 * 60 * 1000,
+    retry: false,
+  });
+  const fallback = combined.isError;
+  const city = cities[0] ?? null;
+  const community = useQuery({
+    queryKey: ['student-events', city],
+    queryFn: ({ signal }) => fetchCommunityEvents(city!, signal),
+    enabled: fallback && !!city,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const fromCity = useQuery({
+    queryKey: ['city-events', city, language, campuses.length],
+    queryFn: ({ signal }) => fetchCityEvents(city!, campuses, language, signal),
+    enabled: fallback && !!city && campuses.length > 0,
+    staleTime: 30 * 60 * 1000,
+    retry: 1,
+  });
+  const events = useMemo(() => {
+    const now = Date.now();
+    const list = combined.data ?? [...(community.data ?? []), ...(fromCity.data ?? [])];
+    return list.filter((event) => Date.parse(event.end ?? event.start) >= now - 3600 * 1000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  }, [combined.data, community.data, fromCity.data]);
+  return { events, loading: combined.isLoading || (fallback && (community.isLoading || fromCity.isLoading)) };
+}
+
+export function useCommunityInfo(place: string | null) {
+  return useQuery({
+    queryKey: ['community-info', place],
+    queryFn: ({ signal }) => fetchCommunityInfo(place!, signal),
+    enabled: !!place,
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+}
+
+export const useFuelPrices = () =>
+  useQuery({
+    queryKey: ['fuel-prices'],
+    queryFn: async () => {
+      try {
+        const res = await fetch(`${ROUTE_SERVER}/fuel.json`, { signal: AbortSignal.timeout(3000) });
+        if (res.ok) return (await res.json()) as FuelPrices;
+      } catch {
+        return loadStatic<FuelPrices>('fuel.json');
+      }
+      return loadStatic<FuelPrices>('fuel.json');
+    },
+    staleTime: 30 * 60 * 1000,
+    retry: 1,
+  });
+
+export interface PlaceInfo {
+  name?: string;
+  detail?: string;
+  lat?: number;
+  lon?: number;
+  cls?: string;
+  tags?: Record<string, string>;
+  phones?: string[];
+  websites?: string[];
+  socials?: string[];
+  emails?: string[];
+  category?: string;
+}
+
+export function usePlaceInfo(place: string | null) {
+  return useQuery({
+    queryKey: ['place-info', place],
+    queryFn: async ({ signal }) => {
+      const [source, ...rest] = place!.split('/');
+      const params: Record<string, string> = source === 'osm' ? { osm: rest.join('/') } : { ovt: rest.join('/') };
+      const res = await fetch(`${ROUTE_SERVER}/place?${new URLSearchParams(params)}`, { signal });
+      if (!res.ok) throw new Error(`Place info failed: ${res.status}`);
+      return (await res.json()) as PlaceInfo;
+    },
+    enabled: !!place && (place.startsWith('osm/') || place.startsWith('ovt/')),
+    staleTime: 24 * 3600 * 1000,
+    retry: 1,
+  });
+}
 
 export function useFuelStations(near: LatLon) {
   return useQuery({
@@ -642,6 +736,9 @@ const WIKI_LANGUAGES = ['en', 'fi', 'sv', 'ru', 'et'];
 export interface WikiSummary {
   extract: string;
   url: string;
+  image?: string;
+
+  translatedFrom?: string;
 }
 
 export function useWikiSummary(source: { wiki?: Record<string, string>; wikipedia?: string; wikidata?: string }, language: string) {
@@ -651,13 +748,19 @@ export function useWikiSummary(source: { wiki?: Record<string, string>; wikipedi
       let titles: Record<string, string> = { ...source.wiki };
       const tagged = /^([a-z]{2,3}):(.+)$/.exec(source.wikipedia ?? '');
       if (tagged) titles[tagged[1]] ??= tagged[2];
-      if (!Object.keys(titles).length && source.wikidata && /^Q\d+$/.test(source.wikidata)) {
+      if (!titles[language] && source.wikidata && /^Q\d+$/.test(source.wikidata)) {
         const res = await fetch(
           `https://www.wikidata.org/w/api.php?${new URLSearchParams({ action: 'wbgetentities', ids: source.wikidata, props: 'sitelinks', sitefilter: WIKI_LANGUAGES.map((lang) => `${lang}wiki`).join('|'), format: 'json', origin: '*' })}`,
           { signal },
         );
         const links = res.ok ? ((await res.json()).entities?.[source.wikidata]?.sitelinks ?? {}) : {};
-        titles = Object.fromEntries(Object.entries(links as Record<string, { title: string }>).map(([site, link]) => [site.replace(/wiki$/, ''), link.title]));
+        titles = { ...Object.fromEntries(Object.entries(links as Record<string, { title: string }>).map(([site, link]) => [site.replace(/wiki$/, ''), link.title])), ...titles };
+      } else if (!titles[language] && tagged) {
+        const params = new URLSearchParams({ action: 'query', titles: tagged[2], prop: 'langlinks', lllang: language, format: 'json', origin: '*' });
+        const res = await fetch(`https://${tagged[1]}.wikipedia.org/w/api.php?${params}`, { signal }).catch(() => null);
+        const pages = res?.ok ? ((await res.json()).query?.pages ?? {}) : {};
+        const link = (Object.values(pages) as { langlinks?: { '*': string }[] }[])[0]?.langlinks?.[0]?.['*'];
+        if (link) titles[language] = link;
       }
       for (const lang of [language, ...WIKI_LANGUAGES.filter((l) => l !== language), ...Object.keys(titles)]) {
         const title = titles[lang];
@@ -665,7 +768,24 @@ export function useWikiSummary(source: { wiki?: Record<string, string>; wikipedi
         const res = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replaceAll(' ', '_'))}`, { signal });
         if (!res.ok) continue;
         const page = await res.json();
-        if (page.extract) return { extract: page.extract as string, url: page.content_urls?.desktop?.page ?? `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}` };
+        if (page.extract) {
+          let extract = page.extract as string;
+          let translatedFrom: string | undefined;
+          if (lang !== language && WIKI_LANGUAGES.includes(lang) && WIKI_LANGUAGES.includes(language)) {
+            try {
+              extract = await translateText(extract, lang, language, signal);
+              translatedFrom = lang;
+            } catch {
+              extract = page.extract as string;
+            }
+          }
+          return {
+            extract,
+            translatedFrom,
+            url: page.content_urls?.desktop?.page ?? `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(title)}`,
+            image: (page.originalimage?.source ?? page.thumbnail?.source) as string | undefined,
+          };
+        }
       }
       return null;
     },

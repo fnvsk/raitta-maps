@@ -35,7 +35,7 @@ function TabBar() {
   const { pathname } = useLocation();
   return (
     <nav
-      className="absolute inset-x-0 bottom-0 z-30 flex border-t border-hairline bg-card"
+      className="absolute inset-x-0 bottom-0 z-30 flex bg-card shadow-[0_-8px_24px_rgb(16_24_40/0.07)]"
       style={{ height: 'var(--tabbar-height)', paddingBottom: 'var(--safe-bottom)' }}
     >
       {tabs.map(({ to, icon: Icon, label }) => (

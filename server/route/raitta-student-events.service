@@ -1,0 +1,12 @@
+[Unit]
+Description=RAITTA: student events from universities, Kide and city calendars
+After=network-online.target raitta-search.service
+
+[Service]
+Type=oneshot
+Environment=EVENTS_DIR=/var/www/raitta-route/events
+Environment=SEARCH_URL=http://127.0.0.1:8003/search
+WorkingDirectory=/opt/raitta-route
+ExecStart=/usr/bin/node /opt/raitta-route/student-events-job.mjs
+TimeoutStartSec=600
+Nice=10

@@ -29,6 +29,7 @@ import tramArt from '@/assets/modes/tram.webp';
 import routeArt from '@/assets/modes/route.webp';
 import trainsArt from '@/assets/modes/trains.webp';
 import transportArt from '@/assets/modes/transport.webp';
+import studentArt from '@/assets/modes/student.webp';
 import { isTelegram } from '@/telegram';
 
 export const MODE_BADGE: Record<Mode, string> = {
@@ -84,6 +85,31 @@ export function ModeDisc({ mode }: { mode: Mode }) {
       <ModeIcon mode={mode} />
     </span>
   );
+}
+
+const SMALLEST_PHOTO_PX = 320;
+const WIDEST_PHOTO_RATIO = 3.2;
+
+export function usePhoto(src: string | undefined) {
+  const [state, setState] = useState<{ src?: string; ok: boolean | null }>({ ok: null });
+  useEffect(() => {
+    if (!src) return;
+    let alive = true;
+    const image = new Image();
+    image.decoding = 'async';
+    image.onload = () => {
+      const { naturalWidth: w, naturalHeight: h } = image;
+      if (alive) setState({ src, ok: Math.max(w, h) >= SMALLEST_PHOTO_PX && Math.min(w, h) > 0 && Math.max(w / h, h / w) <= WIDEST_PHOTO_RATIO });
+    };
+    image.onerror = () => alive && setState({ src, ok: false });
+    image.src = src;
+    return () => {
+      alive = false;
+    };
+  }, [src]);
+  if (!src) return 'none';
+  if (state.src !== src || state.ok === null) return 'loading';
+  return state.ok ? 'ok' : 'failed';
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
@@ -299,6 +325,9 @@ export interface AppMode {
   tint: string;
 
   extra?: boolean;
+
+  wide?: boolean;
+  beta?: boolean;
 }
 
 export function useModes(): AppMode[] {
@@ -306,14 +335,15 @@ export function useModes(): AppMode[] {
   const lines = useLineIndex();
   const has = (mode: string) => [...lines.values()].some((line) => line.mode === mode);
   return [
-    { to: '/routes?view=plan&start=1', art: routeArt, label: t('home.route'), hint: t('home.routeHint'), paths: ['/routes'], tint: 'from-sky-500/14' },
-    { to: '/transport', art: transportArt, label: t('fuel.transport'), hint: t('home.transportHint'), paths: ['/transport'], tint: 'from-blue-600/14' },
-    { to: '/fuel', art: fuelArt, label: t('fuel.title'), hint: t('home.fuelHint'), paths: ['/fuel'], tint: 'from-orange-500/14' },
-    { to: '/charging', art: chargingArt, label: t('charging.tab'), hint: t('home.chargingHint'), paths: ['/charging'], tint: 'from-green-500/14' },
-    { to: '/trains', art: trainsArt, label: t('longTrains.tab'), hint: t('home.trainsHint'), paths: ['/trains'], tint: 'from-violet-500/14', extra: true },
+    { to: '/routes?view=plan&start=1', art: routeArt, label: t('home.route'), hint: t('home.routeHint'), paths: ['/routes'], tint: 'from-sky-500/22 to-sky-500/[0.07]' },
+    { to: '/transport', art: transportArt, label: t('fuel.transport'), hint: t('home.transportHint'), paths: ['/transport'], tint: 'from-blue-500/24 to-blue-500/[0.07]' },
+    { to: '/fuel', art: fuelArt, label: t('fuel.title'), hint: t('home.fuelHint'), paths: ['/fuel'], tint: 'from-orange-500/22 to-orange-500/[0.07]' },
+    { to: '/charging', art: chargingArt, label: t('charging.tab'), hint: t('home.chargingHint'), paths: ['/charging'], tint: 'from-emerald-500/22 to-emerald-500/[0.07]' },
+    { to: '/trains', art: trainsArt, label: t('longTrains.tab'), hint: t('home.trainsHint'), paths: ['/trains'], tint: 'from-violet-500/22 to-violet-500/[0.07]', extra: true },
+    { to: '/student', art: studentArt, label: t('student.tab'), hint: t('student.hint'), paths: ['/student'], tint: 'from-indigo-500/25 to-violet-500/[0.08]', wide: true, beta: true },
 
-    ...(has('metro') ? [{ to: '/scheme/metro', art: metroArt, label: t('scheme.metro'), hint: t('home.metroHint'), paths: ['/scheme/metro'], tint: 'from-orange-500/14', extra: true }] : []),
-    ...(has('tram') ? [{ to: '/scheme/tram', art: tramArt, label: t('scheme.tram'), hint: t('home.tramHint'), paths: ['/scheme/tram'], tint: 'from-violet-500/14', extra: true }] : []),
+    ...(has('metro') ? [{ to: '/scheme/metro', art: metroArt, label: t('scheme.metro'), hint: t('home.metroHint'), paths: ['/scheme/metro'], tint: 'from-orange-500/22 to-orange-500/[0.07]', extra: true }] : []),
+    ...(has('tram') ? [{ to: '/scheme/tram', art: tramArt, label: t('scheme.tram'), hint: t('home.tramHint'), paths: ['/scheme/tram'], tint: 'from-violet-500/22 to-violet-500/[0.07]', extra: true }] : []),
   ];
 }
 
@@ -386,7 +416,7 @@ export function SupportButton({ compact = false }: { compact?: boolean }) {
       </a>
     );
   return (
-    <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="surface-card press flex items-center gap-3 rounded-card px-3.5 py-3 ring-1 ring-inset ring-hairline">
+    <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" className="surface-card press flex items-center gap-3 rounded-card px-3.5 py-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-full bg-rose-500/15 text-rose-500">
         <Coffee className="size-5" />
       </span>

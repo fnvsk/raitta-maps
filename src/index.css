@@ -27,10 +27,10 @@
 }
 
 :root {
-  --bg: #f2f4f8;
-  --card: #ffffff;
-  --raised: #edf0f5;
-  --ink: #0e1320;
+  --bg: #e8ebf0;
+  --card: #f7f8fa;
+  --raised: #e0e4eb;
+  --ink: #171c27;
 
   --muted: #5b6477;
   --muted-icon: #7c8598;
@@ -39,7 +39,7 @@
   --success: #15803d;
   --warning: #b45309;
 
-  --float-shadow: 0 3px 12px rgb(16 24 40 / 0.13);
+  --float-shadow: 0 4px 14px rgb(16 24 40 / 0.1);
 
   --safe-top: var(--raitta-safe-top, var(--safe-area-inset-top, env(safe-area-inset-top)));
   --safe-bottom: var(--raitta-safe-bottom, var(--safe-area-inset-bottom, env(safe-area-inset-bottom)));
@@ -119,8 +119,6 @@
 
   .surface-card {
     background: var(--card);
-    outline: 1px solid var(--hairline);
-    outline-offset: -1px;
   }
 
   .selected-pill {
@@ -138,9 +136,6 @@
 
   .mode-tile {
     background-color: var(--card);
-    box-shadow:
-      inset 0 0 0 1px var(--hairline),
-      inset 0 1px 0 rgb(255 255 255 / 0.07);
   }
 
   .mode-tile-open {
@@ -152,7 +147,6 @@
     background:
       radial-gradient(120% 70% at 50% 0%, var(--primary-soft) 0%, transparent 70%),
       var(--card);
-    box-shadow: inset 0 0 0 1px var(--hairline);
   }
 
   .time-digits {
@@ -551,3 +545,34 @@ html.ios-installed .app-shell {
 }
 @keyframes moose-bubble { from { opacity: 0; transform: scale(0.4) rotate(8deg); } }
 @keyframes moose-bubble-float { 50% { transform: translateY(-4px) rotate(-1.5deg); } }
+
+.festive-card {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgb(16 185 129 / 0.16), transparent 55%),
+    radial-gradient(120% 140% at 100% 100%, rgb(244 63 94 / 0.14), transparent 55%),
+    var(--raised);
+}
+
+.festive-sparkle {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgb(253 224 71);
+  box-shadow: 0 0 8px 2px rgb(253 224 71 / 0.55);
+  opacity: 0;
+  animation: festive-sparkle 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes festive-sparkle {
+  0%, 100% { opacity: 0; transform: scale(0.6); }
+  45% { opacity: 0.9; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-sparkle {
+    animation: none;
+    opacity: 0.5;
+  }
+}

@@ -1,6 +1,8 @@
+import { ROUTE_SERVER } from './driving';
 import type { LatLon } from './types';
 
 const PHOTON = 'https://photon.komoot.io/api/';
+const SERVER_TIMEOUT_MS = 2500;
 const FINLAND_BBOX = '19.0,59.5,31.6,70.1';
 
 export type PlaceKind = 'street' | 'address' | 'school' | 'university' | 'shop' | 'food' | 'landmark' | 'place' | 'station' | 'airport';
@@ -12,6 +14,67 @@ export interface Place extends LatLon {
   kind: PlaceKind;
 
   cashIn?: boolean | null;
+
+  cls?: string;
+  osm?: string;
+  ovt?: string;
+  m?: number;
+}
+
+const PLACE_KINDS = new Set<PlaceKind>(['street', 'address', 'school', 'university', 'shop', 'food', 'landmark', 'place', 'station', 'airport']);
+
+interface ServerPlace {
+  id: string;
+  name: string;
+  detail: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  cls?: string;
+  osm?: string;
+  ovt?: string;
+  m?: number;
+  cashIn?: boolean;
+}
+
+function fromServer(found: ServerPlace): Place {
+  return {
+    id: found.id,
+    name: found.name,
+    detail: found.detail,
+    kind: PLACE_KINDS.has(found.kind as PlaceKind) ? (found.kind as PlaceKind) : 'place',
+    lat: found.lat,
+    lon: found.lon,
+    cls: found.cls,
+    osm: found.osm,
+    ovt: found.ovt,
+    m: found.m,
+    ...(found.cls === 'amenity:atm' ? { cashIn: found.cashIn ?? null } : {}),
+  };
+}
+
+async function fromSearchServer(path: string, params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {
+  const timeout = AbortSignal.timeout(SERVER_TIMEOUT_MS);
+  const res = await fetch(`${ROUTE_SERVER}/${path}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  if (!res.ok) throw new Error(`Search server failed: ${res.status}`);
+  return ((await res.json()) as ServerPlace[]).map(fromServer);
+}
+
+async function serverFirst(server: () => Promise<Place[]>, fallback: () => Promise<Place[]>, signal?: AbortSignal) {
+  try {
+    return await server();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return fallback();
+  }
+}
+
+export function placeLink(place: Place): string | null {
+  const [type, id] = place.osm?.split('/') ?? [];
+  const query = new URLSearchParams({ name: place.name, cls: place.cls?.split(':')[0] ?? '', sub: place.cls?.split(':')[1] ?? '', lat: String(place.lat), lon: String(place.lon) });
+  if (type && id) return `/place/osm/${type}/${id}?${query}`;
+  if (place.ovt) return `/place/ovt/${place.ovt}?${query}`;
+  return null;
 }
 
 interface PhotonProperties {
@@ -103,7 +166,15 @@ export function dedupePlaces(places: Place[]): Place[] {
   });
 }
 
-export async function searchPlaces(query: string, near: LatLon, signal?: AbortSignal): Promise<Place[]> {
+export function searchPlaces(query: string, near: LatLon, signal?: AbortSignal): Promise<Place[]> {
+  return serverFirst(
+    () => fromSearchServer('search', new URLSearchParams({ q: query, lat: String(near.lat), lon: String(near.lon), limit: '10' }), signal),
+    () => searchPhoton(query, near, signal),
+    signal,
+  );
+}
+
+async function searchPhoton(query: string, near: LatLon, signal?: AbortSignal): Promise<Place[]> {
   const params = new URLSearchParams({
     q: query,
     limit: '12',
@@ -118,7 +189,20 @@ export async function searchPlaces(query: string, near: LatLon, signal?: AbortSi
   return dedupePlaces([...addressesFor(query, features), ...features.flatMap((f) => toPlace(f) ?? [])]).slice(0, 7);
 }
 
-export async function searchCategory(tags: string[], center: LatLon, radiusKm: number, signal?: AbortSignal): Promise<Place[]> {
+export function searchCategory(tags: string[], center: LatLon, radiusKm: number, signal?: AbortSignal): Promise<Place[]> {
+  const params = new URLSearchParams({ lat: String(center.lat), lon: String(center.lon), limit: '60', radius: String(Math.max(2, Math.min(radiusKm * 1.5, 60))) });
+  for (const tag of tags) params.append('tag', tag);
+  return serverFirst(
+    async () => {
+      const found = await fromSearchServer('nearby', params, signal);
+      return found.length ? found : photonCategory(tags, center, radiusKm, signal);
+    },
+    () => photonCategory(tags, center, radiusKm, signal),
+    signal,
+  );
+}
+
+async function photonCategory(tags: string[], center: LatLon, radiusKm: number, signal?: AbortSignal): Promise<Place[]> {
   const params = new URLSearchParams({ lat: String(center.lat), lon: String(center.lon), limit: '40', radius: String(Math.round(radiusKm * 10) / 10) });
   for (const tag of tags) params.append('osm_tag', tag);
   const res = await fetch(`https://photon.komoot.io/reverse?${params}`, { signal });
@@ -127,7 +211,24 @@ export async function searchCategory(tags: string[], center: LatLon, radiusKm: n
   return dedupePlaces(features.flatMap((feature) => toPlace(feature) ?? []));
 }
 
-export async function searchBrand(brand: { name: string; match: string[] }, center: LatLon, signal?: AbortSignal): Promise<Place[]> {
+export function searchBrand(brand: { name: string; match: string[] }, center: LatLon, signal?: AbortSignal): Promise<Place[]> {
+  const params = new URLSearchParams({ lat: String(center.lat), lon: String(center.lon), limit: '50', radius: '600' });
+  for (const start of new Set([brand.name, ...brand.match.map((m) => m.trim())])) params.append('name', start);
+  const ours = (name: string) => {
+    const lower = `${name.toLowerCase()} `;
+    return brand.match.some((start) => lower.startsWith(start));
+  };
+  return serverFirst(
+    async () => {
+      const found = (await fromSearchServer('nearby', params, signal)).filter((place) => ours(place.name));
+      return found.length ? found : photonBrand(brand, center, signal);
+    },
+    () => photonBrand(brand, center, signal),
+    signal,
+  );
+}
+
+async function photonBrand(brand: { name: string; match: string[] }, center: LatLon, signal?: AbortSignal): Promise<Place[]> {
   const params = new URLSearchParams({ q: brand.name, lat: String(center.lat), lon: String(center.lon), limit: '50', location_bias_scale: '0.1', zoom: '12', bbox: FINLAND_BBOX });
   const res = await fetch(`${PHOTON}?${params}`, { signal });
   if (!res.ok) throw new Error(`Brand search failed: ${res.status}`);
@@ -151,7 +252,18 @@ interface OverpassElement {
   tags?: Record<string, string>;
 }
 
-export async function searchAtms(center: LatLon, radiusKm: number, signal?: AbortSignal): Promise<Place[]> {
+export function searchAtms(center: LatLon, radiusKm: number, signal?: AbortSignal): Promise<Place[]> {
+  return serverFirst(
+    async () => {
+      const found = await fromSearchServer('nearby', new URLSearchParams({ lat: String(center.lat), lon: String(center.lon), tag: 'amenity:atm', limit: '80', radius: String(Math.min(Math.max(radiusKm, 2), 15)) }), signal);
+      return found.map((atm) => ({ ...atm, kind: 'place' as const, name: atm.name || 'ATM', cashIn: atm.cashIn ?? (/talletus|deposit/i.test(atm.name) ? true : null) }));
+    },
+    () => overpassAtms(center, radiusKm, signal),
+    signal,
+  );
+}
+
+async function overpassAtms(center: LatLon, radiusKm: number, signal?: AbortSignal): Promise<Place[]> {
   const radius = Math.round(Math.min(radiusKm, 15) * 1000);
   const query = `[out:json][timeout:20];nwr["amenity"="atm"](around:${radius},${center.lat.toFixed(5)},${center.lon.toFixed(5)});out tags center 80;`;
   let elements: OverpassElement[] | null = null;

@@ -114,7 +114,7 @@ export function RoutesPage() {
           </div>
         </>
       )}
-      {view === 'plan' ? <PlanPanel initialTo={params.get('to') ?? undefined} initialPoint={initialPoint} initialFrom={initialFrom} startTyping={params.has('start')} ride={params.get('ride') ?? undefined} /> : <LineList />}
+      {view === 'plan' ? <PlanPanel initialTo={params.get('to') ?? undefined} initialPoint={initialPoint} initialFrom={initialFrom} startTyping={params.has('start')} ride={params.get('ride') ?? undefined} arriveTarget={Number(params.get('arriveBy')) || undefined} /> : <LineList />}
     </>
   );
 }

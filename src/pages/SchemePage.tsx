@@ -134,8 +134,22 @@ export function SchemeCanvas({
   const drawnAtRef = useRef(drawnAt);
   drawnAtRef.current = drawnAt;
   const place = (v: View) => `translate3d(${v.x + box.x * v.k}px, ${v.y + box.y * v.k}px, 0) scale(${v.k / drawnAtRef.current})`;
+  const minK = useMemo(() => {
+    const [x0, y0, x1, y1] = drawn.bounds;
+    return Math.max(MIN_ZOOM, Math.min(fitted.k, fitView([[x0, y0], [x1, y1]], area).k * 0.92));
+  }, [drawn, area, fitted.k]);
+  const bound = (v: View): View => {
+    const [x0, y0, x1, y1] = drawn.bounds;
+    const cx = area.left + area.width / 2;
+    const cy = area.top + area.height / 2;
+    const mx = area.width * 0.35;
+    const my = area.height * 0.35;
+    const x = Math.min(cx - x0 * v.k + mx, Math.max(cx - x1 * v.k - mx, v.x));
+    const y = Math.min(cy - y0 * v.k + my, Math.max(cy - y1 * v.k - my, v.y));
+    return { k: v.k, x, y };
+  };
   const show = (v: View, moving = true) => {
-    live.current = v;
+    live.current = bound(v);
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const el = layer.current;
@@ -150,7 +164,7 @@ export function SchemeCanvas({
       setView(live.current);
     }, SETTLE_MS);
   };
-  const clampK = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
+  const clampK = (k: number) => Math.min(MAX_ZOOM, Math.max(minK, k));
   const zoomAt = (k: number, at: Point, from = live.current): View => {
     const nk = clampK(k);
     const f = nk / from.k;

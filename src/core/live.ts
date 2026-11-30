@@ -123,6 +123,7 @@ export function parseHsl(topic: string, payload: string): Vehicle | null {
     nextStop: parts[13],
     
     trip: parts[12] ? `${parts[9]}|${parts[10]}|${parts[12]}` : undefined,
+    start: /^\d{2}:\d{2}$/.test(parts[12] ?? '') ? parts[12].replace(':', '') : undefined,
     onward: [],
   };
 }

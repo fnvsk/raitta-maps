@@ -27,16 +27,16 @@ interface Palette {
 }
 
 const LIGHT: Palette = {
-  land: '#F3F1EC',
-  water: '#A9D8F5',
-  park: '#CDEBC0',
-  wood: '#D6EDCB',
-  residential: '#EFEDE8',
+  land: '#E9E7E1',
+  water: '#9CCBE8',
+  park: '#C4E0B6',
+  wood: '#CCE4C0',
+  residential: '#E5E3DD',
   campus: '#F3E9D2',
   health: '#F8DEDC',
-  building: '#E4E2DC',
+  building: '#DAD8D1',
   buildingTop: '#B9BDC4',
-  roadMinor: '#FFFFFF',
+  roadMinor: '#F8F7F4',
   roadMajor: '#FFFFFF',
   roadMotorway: '#F7D98C',
   casing: '#D8D5CE',
@@ -45,7 +45,7 @@ const LIGHT: Palette = {
   metroTrack: '#F2BE9A',
   label: '#3A4152',
   labelMuted: '#6B7385',
-  halo: '#FFFFFF',
+  halo: '#F3F2EE',
   waterLabel: '#3F7FAE',
 };
 
@@ -628,10 +628,9 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
     {
       id: 'tram-track',
       type: 'line',
-      source: 'map',
-      'source-layer': 'transportation',
+      source: 'tracks',
       minzoom: 11.5,
-      filter: ['all', ['==', ['get', 'class'], 'transit'], ['in', ['get', 'subclass'], ['literal', ['tram', 'light_rail']]]],
+      filter: ['==', ['get', 'k'], 'tram'],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': c.tramTrack, 'line-width': ['interpolate', ['linear'], ['zoom'], 11.5, 0.8, 16, 2.6] },
     },
@@ -639,20 +638,18 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
     {
       id: 'metro-track',
       type: 'line',
-      source: 'map',
-      'source-layer': 'transportation',
+      source: 'tracks',
       minzoom: 10.5,
-      filter: ['all', ['==', ['get', 'class'], 'transit'], ['==', ['get', 'subclass'], 'subway'], ['!=', ['get', 'brunnel'], 'tunnel']],
+      filter: ['all', ['==', ['get', 'k'], 'metro'], ['!', ['has', 't']]],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': c.metroTrack, 'line-width': ['interpolate', ['linear'], ['zoom'], 10.5, 1, 16, 3] },
     },
     {
       id: 'metro-tunnel',
       type: 'line',
-      source: 'map',
-      'source-layer': 'transportation',
+      source: 'tracks',
       minzoom: 10.5,
-      filter: ['all', ['==', ['get', 'class'], 'transit'], ['==', ['get', 'subclass'], 'subway'], ['==', ['get', 'brunnel'], 'tunnel']],
+      filter: ['all', ['==', ['get', 'k'], 'metro'], ['has', 't']],
       paint: {
         'line-color': c.metroTrack,
         'line-width': ['interpolate', ['linear'], ['zoom'], 10.5, 1, 16, 2.6],
@@ -732,7 +729,7 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       layout: {
         'icon-image': poiIconExpression(),
 
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 16, 0.68, 18, 0.85],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.52, 16, 0.7, 18, 0.88],
         'text-field': ['step', ['zoom'], '', 15.5, label],
         'text-font': ['Noto Sans Regular'],
         'text-size': 10.5,
@@ -760,7 +757,7 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       layout: {
         'icon-image': poiIconExpression(),
 
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.5, 16, 0.68, 18, 0.85],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.52, 16, 0.7, 18, 0.88],
         'text-field': ['step', ['zoom'], '', 15.5, label],
         'text-font': ['Noto Sans Regular'],
         'text-size': 10.5,
@@ -839,6 +836,7 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
     sources: {
       map: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
       'extra-places': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      tracks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 },
     },
     layers,
   };

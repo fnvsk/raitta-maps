@@ -3,6 +3,7 @@ import type { Map as MapLibre } from 'maplibre-gl';
 import { BRANDS } from '@/core/brands';
 import type { Mode } from '@/core/types';
 import { MODE_COLORS } from './layers';
+import { POI_GLYPH_PATHS, type PoiGlyph } from './poiGlyphs';
 
 const RATIO = 3;
 const WHITE = '#FFFFFF';
@@ -542,18 +543,79 @@ async function brandBadge(brandId: string): Promise<ImageData | null> {
   }
 }
 
-const PIN_KIND_COLORS: Record<string, string> = {
-  shop: '#059669',
-  food: '#EA580C',
-  school: '#D97706',
-  university: '#6366F1',
-  landmark: '#7C3AED',
-  place: '#0284C7',
-  street: '#64748B',
-  address: '#2478F2',
-
-  atmin: '#059669',
-  atm: '#475569',
+const CATEGORY_PINS: Record<string, [PoiGlyph, string]> = {
+  airport: ['plane', '#0284C7'],
+  station: ['pin', '#15803D'],
+  bus_station: ['pin', '#2478F2'],
+  ferry: ['anchor', '#0E7490'],
+  fuel: ['fuel', '#475569'],
+  charging: ['fuel', '#16A34A'],
+  school: ['cap', '#C2780A'],
+  university: ['cap', '#6366F1'],
+  kindergarten: ['baby', '#C2780A'],
+  grocery: ['cart', '#D97706'],
+  mall: ['store', '#CA8A04'],
+  pharmacy: ['pill', '#DC2626'],
+  health: ['hospital', '#DC2626'],
+  dentist: ['stethoscope', '#DC2626'],
+  cafe: ['coffee', '#EA580C'],
+  restaurant: ['utensils', '#EA580C'],
+  bar: ['cocktail', '#EA580C'],
+  atm: ['banknote', '#475569'],
+  parking: ['car', '#2478F2'],
+  toilets: ['toilet', '#475569'],
+  theatre: ['drama', '#7C3AED'],
+  beach: ['waves', '#0284C7'],
+  zoo: ['paw', '#16A34A'],
+  stadium: ['trophy', '#16A34A'],
+  taxi: ['car', '#CA8A04'],
+  carrental: ['car', '#334155'],
+  bikes: ['bike', '#16A34A'],
+  vet: ['paw', '#A16207'],
+  bakery: ['croissant', '#D97706'],
+  hairdresser: ['scissors', '#DB2777'],
+  laundry: ['washing', '#475569'],
+  clothes: ['shirt', '#CA8A04'],
+  electronics: ['monitor', '#CA8A04'],
+  hardware: ['hammer', '#CA8A04'],
+  books: ['book', '#CA8A04'],
+  flowers: ['flower', '#16A34A'],
+  optician: ['glasses', '#CA8A04'],
+  kiosk: ['newspaper', '#CA8A04'],
+  camping: ['tent', '#16A34A'],
+  viewpoint: ['camera', '#7C3AED'],
+  nature: ['trees', '#16A34A'],
+  embassy: ['flag', '#475569'],
+  cars: ['car', '#334155'],
+  hotel: ['bed', '#4F46E5'],
+  museum: ['landmark', '#7C3AED'],
+  library: ['book', '#C2780A'],
+  post: ['mail', '#475569'],
+  gym: ['dumbbell', '#16A34A'],
+  swimming: ['waves', '#0284C7'],
+  sauna: ['droplets', '#16A34A'],
+  cinema: ['film', '#7C3AED'],
+  church: ['church', '#7C3AED'],
+  park: ['trees', '#16A34A'],
+  playground: ['ferris', '#16A34A'],
+  police: ['shield', '#475569'],
+  alcohol: ['wine', '#D97706'],
+  carwash: ['car', '#334155'],
+  carrepair: ['wrench', '#334155'],
+};
+const KIND_PINS: Record<string, [PoiGlyph, string]> = {
+  shop: ['bag', '#CA8A04'],
+  food: ['utensils', '#EA580C'],
+  school: ['cap', '#C2780A'],
+  university: ['cap', '#6366F1'],
+  landmark: ['landmark', '#7C3AED'],
+  station: ['pin', '#15803D'],
+  airport: ['plane', '#0284C7'],
+  place: ['pin', '#2478F2'],
+  street: ['pin', '#64748B'],
+  address: ['pin', '#2478F2'],
+  atmin: ['banknote', '#059669'],
+  atm: ['banknote', '#475569'],
 };
 
 async function resultPin(what: string, nearest: boolean): Promise<ImageData | null> {
@@ -611,9 +673,19 @@ async function resultPin(what: string, nearest: boolean): Promise<ImageData | nu
     ctx.textBaseline = 'middle';
     ctx.fillText(brand.short, mid, y + h / 2 + 0.5);
   } else {
-    const color = PIN_KIND_COLORS[what.slice(5)] ?? PIN_KIND_COLORS.place;
-    dot(ctx, mid, y + h / 2, 10, color);
-    dot(ctx, mid, y + h / 2, 3.6, WHITE);
+    const key = what.slice(5);
+    const [glyph, color] = (key.startsWith('cat-') ? CATEGORY_PINS[key.slice(4)] : undefined) ?? KIND_PINS[key] ?? KIND_PINS.place;
+    roundRect(ctx, x + 3, y + 3, width - 6, h - 6, 8.5, color);
+    const size = 16;
+    ctx.save();
+    ctx.translate(mid - size / 2, y + (h - size) / 2);
+    ctx.scale(size / 24, size / 24);
+    ctx.strokeStyle = WHITE;
+    ctx.lineWidth = 2.3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(new Path2D(POI_GLYPH_PATHS[glyph]));
+    ctx.restore();
   }
   return pixels(ctx);
 }
@@ -644,6 +716,47 @@ function opaqueBounds(image: ImageBitmap) {
   return x1 < 0 ? { x: 0, y: 0, w: image.width, h: image.height } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+const CAMPUS_COLORS: Record<string, string> = { university: '#4F46E5', amk: '#0D9488' };
+const CAMPUS_FONT = '800 11.5px -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", Roboto, sans-serif';
+
+function campusBadge(type: string, label: string) {
+  const color = CAMPUS_COLORS[type] ?? CAMPUS_COLORS.university;
+  const measure = document.createElement('canvas').getContext('2d')!;
+  measure.font = CAMPUS_FONT;
+  const height = 26;
+  const glyph = 15;
+  const width = Math.ceil(measure.measureText(label).width) + glyph + 22;
+  const pad = 4;
+  const ctx = canvasFor(width + pad * 2, height + pad * 2 + 6);
+  ctx.save();
+  softShadow(ctx);
+  roundRect(ctx, pad, pad, width, height, height / 2, WHITE);
+  ctx.beginPath();
+  ctx.moveTo(pad + width / 2 - 5, pad + height - 0.5);
+  ctx.lineTo(pad + width / 2, pad + height + 5.5);
+  ctx.lineTo(pad + width / 2 + 5, pad + height - 0.5);
+  ctx.fillStyle = WHITE;
+  ctx.fill();
+  ctx.restore();
+  roundRect(ctx, pad + 2, pad + 2, width - 4, height - 4, (height - 4) / 2, color);
+  ctx.save();
+  ctx.translate(pad + 8, pad + (height - glyph) / 2);
+  ctx.scale(glyph / 24, glyph / 24);
+  ctx.strokeStyle = WHITE;
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D(POI_GLYPH_PATHS.cap));
+  ctx.restore();
+  ctx.font = CAMPUS_FONT;
+  ctx.fillStyle = WHITE;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, pad + 8 + glyph + 5, pad + height / 2 + 0.5);
+  return pixels(ctx);
+}
+
+export const campusIconId = (type: string, label: string) => `campus|${type}|${label}`;
+
 export const tagId = (mode: Mode, line: string) => `vehicle-tag|${mode}|${line}`;
 
 export function provideVehicleIcon(map: MapLibre, id: string) {
@@ -666,4 +779,5 @@ export function provideVehicleIcon(map: MapLibre, id: string) {
   else if (kind === 'result-pin') addWhenDrawn(map, id, () => resultPin(mode, line[0] === 'near'));
   else if (kind === 'report') add(reportPin(mode));
   else if (kind === 'landmark') addWhenDrawn(map, id, () => landmarkIcon(mode));
+  else if (kind === 'campus') add(campusBadge(mode, line.join('|')));
 }

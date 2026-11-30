@@ -22,24 +22,51 @@ const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: 
 
 const ICON_RATIO = 3;
 
+const shade = (hex: string, amount: number) => {
+  const value = Number.parseInt(hex.slice(1), 16);
+  const channel = (shift: number) => {
+    const c = (value >> shift) & 255;
+    return Math.round(amount > 0 ? c + (255 - c) * amount : c * (1 + amount));
+  };
+  return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
+};
+
+function roundedSquare(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, radius: number) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + size, y, x + size, y + size, radius);
+  ctx.arcTo(x + size, y + size, x, y + size, radius);
+  ctx.arcTo(x, y + size, x, y, radius);
+  ctx.arcTo(x, y, x + size, y, radius);
+  ctx.closePath();
+}
+
 function poiIcon(color: string, glyph: string) {
-  const size = 22;
+  const size = 26;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size * ICON_RATIO;
   const ctx = canvas.getContext('2d')!;
   ctx.scale(ICON_RATIO, ICON_RATIO);
-  ctx.shadowColor = 'rgba(16, 24, 40, 0.28)';
-  ctx.shadowBlur = 2;
-  ctx.shadowOffsetY = 0.5;
-  ctx.beginPath();
-  ctx.arc(11, 11, 9.5, 0, Math.PI * 2);
-  ctx.fillStyle = color;
+  const box = 21;
+  const at = (size - box) / 2;
+  ctx.shadowColor = 'rgba(16, 24, 40, 0.32)';
+  ctx.shadowBlur = 3;
+  ctx.shadowOffsetY = 1;
+  roundedSquare(ctx, at, at, box, 7);
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.translate(4.25, 4.25);
-  ctx.scale(0.5625, 0.5625);
+  roundedSquare(ctx, at + 1.6, at + 1.6, box - 3.2, 5.6);
+  const fill = ctx.createLinearGradient(0, at, 0, at + box);
+  fill.addColorStop(0, shade(color, 0.18));
+  fill.addColorStop(1, shade(color, -0.12));
+  ctx.fillStyle = fill;
+  ctx.fill();
+  const glyphSize = 13;
+  ctx.translate((size - glyphSize) / 2, (size - glyphSize) / 2);
+  ctx.scale(glyphSize / 24, glyphSize / 24);
   ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.3;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.stroke(new Path2D(glyph));
@@ -80,7 +107,7 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
     map.addImage(`facade-${name}`, facadeTexture(wall, glass, lit), { pixelRatio: ICON_RATIO });
   }
 
-  for (const id of ['stops', 'route', 'route-stops', 'vehicles', 'fuel', 'chargers', 'car-routes', 'road-lines', 'road-signs', 'walk-path', 'landmarks', 'favorite-places', 'driver-reports', 'search-pins', 'area-outline', 'car-stops', 'airports', 'place']) {
+  for (const id of ['campuses', 'stops', 'route', 'route-stops', 'vehicles', 'fuel', 'chargers', 'car-routes', 'road-lines', 'road-signs', 'walk-path', 'landmarks', 'favorite-places', 'driver-reports', 'search-pins', 'area-outline', 'car-stops', 'airports', 'place']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
 
@@ -234,6 +261,33 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
   }
 
   map.addLayer({
+    id: 'campuses',
+    type: 'symbol',
+    source: 'campuses',
+    minzoom: 10,
+    layout: {
+      'icon-image': ['get', 'icon'],
+      'icon-anchor': 'bottom',
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.75, 14, 1],
+      'icon-allow-overlap': false,
+      'icon-padding': 2,
+      'symbol-sort-key': ['get', 'rank'],
+      'text-field': ['step', ['zoom'], '', 14.5, ['get', 'name']],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 11.5,
+      'text-anchor': 'top',
+      'text-offset': [0, 0.25],
+      'text-max-width': 10,
+      'text-optional': true,
+    },
+    paint: {
+      'text-color': dark ? '#C7D2FE' : '#3730A3',
+      'text-halo-color': dark ? '#101827' : '#FFFFFF',
+      'text-halo-width': 1.4,
+    },
+  });
+
+  map.addLayer({
     id: 'favorite-places',
     type: 'symbol',
     source: 'favorite-places',
@@ -258,14 +312,15 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
     },
   });
 
-  map.addLayer({ id: 'area-fill', type: 'fill', source: 'area-outline', paint: { 'fill-color': '#2478F2', 'fill-opacity': dark ? 0.12 : 0.08 } }, 'landmarks');
+  const underWater = map.getLayer('water') ? 'water' : 'landmarks';
+  map.addLayer({ id: 'area-fill', type: 'fill', source: 'area-outline', paint: { 'fill-color': '#2478F2', 'fill-opacity': dark ? 0.14 : 0.1 } }, underWater);
   map.addLayer({
     id: 'area-line',
     type: 'line',
     source: 'area-outline',
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: { 'line-color': '#2478F2', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.6, 15, 3], 'line-dasharray': [2, 1.4] },
-  }, 'landmarks');
+  }, underWater);
 
   const airportLayer = (id: string, filter: FilterSpecification, minzoom: number): SymbolLayerSpecification => ({
     id,

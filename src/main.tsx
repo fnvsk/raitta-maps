@@ -10,6 +10,19 @@ import { initNativeApp } from './native';
 import { isNativeApp } from './platform';
 import { initTelegram } from './telegram';
 
+function keepPagePinned() {
+  const reset = () => {
+    if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
+  };
+  window.addEventListener('scroll', reset, { passive: true });
+  window.visualViewport?.addEventListener('resize', reset);
+  document.addEventListener('focusin', () => {
+    window.setTimeout(reset, 60);
+    window.setTimeout(reset, 400);
+  });
+}
+
+keepPagePinned();
 captureInstallPrompt();
 fitInstalledIphone();
 initTelegram();
