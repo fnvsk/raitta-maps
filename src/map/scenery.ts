@@ -72,6 +72,7 @@ out vec3 v_color;
 out vec3 v_normal;
 out float v_glass;
 out float v_height;
+out float v_themed;
 void main() {
   float c = u_turn.x;
   float s = u_turn.y;
@@ -89,6 +90,7 @@ void main() {
   vec3 r = vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z * u_grow) + offset;
   v_normal = vec3(c * n.x - s * n.y, s * n.x + c * n.y, n.z);
   v_color = a_color.rgb * tint;
+  v_themed = a_color.a >= 0.75 && a_color.a < 0.9 ? 1.0 : 0.0;
   v_glass = a_color.a < 0.15 ? 1.0 : 0.0;
   v_height = r.z;
   gl_Position = u_mvp * vec4(r, 1.0);
@@ -100,6 +102,7 @@ in vec3 v_color;
 in vec3 v_normal;
 in float v_glass;
 in float v_height;
+in float v_themed;
 uniform vec3 u_sun;
 uniform float u_dark;
 out vec4 fragColor;
@@ -107,8 +110,14 @@ void main() {
   vec3 n = normalize(v_normal);
   float diffuse = max(dot(n, u_sun), 0.0);
   float sky = 0.5 + 0.5 * n.z;
-  vec3 lit = v_color * (mix(0.42, 0.66, sky) + diffuse * 0.52);
-  if (u_dark > 0.5) lit *= 0.6;
+  vec3 color = v_color;
+  if (v_themed > 0.5) {
+    vec3 roof = u_dark > 0.5 ? vec3(0.216, 0.227, 0.255) : vec3(0.788, 0.769, 0.729);
+    vec3 wall = u_dark > 0.5 ? vec3(0.180, 0.192, 0.216) : vec3(0.839, 0.820, 0.784);
+    color = (n.z > 0.6 ? roof : wall) * v_color;
+  }
+  vec3 lit = color * (mix(0.66, 0.84, sky) + diffuse * 0.26);
+  if (u_dark > 0.5 && v_themed < 0.5) lit *= 0.6;
   if (v_glass > 0.5) {
     lit = u_dark > 0.5 ? vec3(0.94, 0.86, 0.68) * (0.62 + 0.2 * sky) : mix(v_color, vec3(0.6, 0.74, 0.86), 0.45) * (0.62 + diffuse * 0.35);
   }

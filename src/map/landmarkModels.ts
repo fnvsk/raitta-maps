@@ -23,7 +23,6 @@ const GLASS = '#3A4A5C';
 const COPPER = '#6FA593';
 const PLASTER = '#F3EFE6';
 const RED = '#D9544A';
-const GOLD = '#DDBE62';
 
 const square = (width: number, depth: number, x = 0, y = 0): Ring => [
   [x - width / 2, y - depth / 2],
@@ -69,43 +68,6 @@ const gable = (length: number, width: number, height: number, x: number, y: numb
     color,
   }));
 
-
-interface ChurchOptions {
-  length: number;
-  width: number;
-  height: number;
-  roof: number;
-  wall: string;
-  roofColor: string;
-  tower: number;
-  towerHeight: number;
-  spire: number;
-  spireColor?: string;
-  towerWall?: string;
-}
-
-const church = (o: ChurchOptions): Part[] => {
-  const towerX = -o.length / 2 - o.tower / 2 + 1;
-  return [
-    ...box(o.length, o.width, o.height, 0, 0, 0, o.wall),
-    ...gable(o.length, o.width, o.roof, 0, 0, o.height, o.roofColor),
-    ...box(o.tower, o.tower, o.towerHeight, towerX, 0, 0, o.towerWall ?? o.wall),
-    ...column(o.tower * 0.62, 0.4, o.spire, o.towerHeight, o.spireColor ?? o.roofColor, towerX, 0, 4),
-  ];
-};
-
-const onion = (radius: number, z: number, color: string, x = 0, y = 0): Part[] => [
-  ...column(radius * 0.8, radius * 1.15, radius * 0.6, z, color, x, y, 16),
-  ...dome(radius * 1.15, z + radius * 0.6, color, x, y, 5),
-  ...column(radius * 0.18, 0.1, radius * 1.1, z + radius * 1.7, GOLD, x, y, 6),
-];
-
-const corners = [
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
-];
 
 export const LANDMARK_MODELS: Landmark[] = [
   {
@@ -155,40 +117,10 @@ export const LANDMARK_MODELS: Landmark[] = [
     ],
   },
   {
-    name: 'Tampere Orthodox Church',
-    lat: 61.495248,
-    lon: 23.771977,
-    parts: () => [
-      ...box(26, 18, 12, 0, 0, 0, '#B0523E'),
-      ...box(10, 10, 22, -16, 0, 0, '#B0523E'),
-      ...onion(3.2, 12, COPPER, 2, 0),
-      ...corners.flatMap(([x, y]) => onion(1.7, 12, COPPER, 2 + x * 7, y * 5)),
-      ...onion(2.6, 22, COPPER, -16, 0),
-    ],
-  },
-  {
     name: 'Temppeliaukio Church',
     lat: 60.172985,
     lon: 24.925238,
     parts: () => [...column(22, 20, 6, 0, '#9A958C', 0, 0, 28), ...dome(15, 6, '#B87333', 0, 0, 5), ...column(16, 16, 0.6, 6, '#D8E3EA', 0, 0, 28)],
-  },
-  {
-    name: 'Ristinkirkko',
-    lat: 60.985635,
-    lon: 25.657153,
-    parts: () => [...box(48, 30, 14, 0, 0, 0, '#F2F1EC'), ...gable(48, 30, 6, 0, 0, 14, '#B9C1C9'), ...box(6, 12, 60, -30, 0, 0, '#F2F1EC'), ...box(7, 13, 1.5, -30, 0, 60, '#B9C1C9')],
-  },
-  {
-    name: 'Jyväskylä City Church',
-    lat: 62.240463,
-    lon: 25.745052,
-    parts: () => church({ length: 36, width: 22, height: 14, roof: 11, wall: '#B4563F', roofColor: '#3E4F4A', tower: 9, towerHeight: 34, spire: 26, spireColor: '#4B6A62' }),
-  },
-  {
-    name: 'Holy Trinity Cathedral, Oulu',
-    lat: 65.00617,
-    lon: 25.458538,
-    parts: () => [...box(22, 14, 9, 0, 0, 0, '#F1EDE2'), ...gable(22, 14, 5, 0, 0, 9, '#5E7F72'), ...onion(3, 14, COPPER, 4, 0), ...box(7, 7, 16, -13, 0, 0, '#F1EDE2'), ...onion(2.2, 16, COPPER, -13, 0)],
   },
 ];
 

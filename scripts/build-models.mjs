@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { landmarkMesh } from './landmark-mesh.mjs';
+import { hiddenIds, landmarkMesh } from './landmark-mesh.mjs';
 import { VEHICLE_MODELS } from './vehicle-models.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -504,6 +504,7 @@ function serialize(meshes) {
 
 const generated = [];
 const dropped = new Set();
+const handHidden = [];
 if (existsSync(LANDMARKS_FILE)) {
   const entries = JSON.parse(readFileSync(LANDMARKS_FILE, 'utf8'));
   const near = (entry, lat, lon) => {
@@ -516,9 +517,13 @@ if (existsSync(LANDMARKS_FILE)) {
   const skipped = new Set();
   for (const landmark of LANDMARKS) {
     const close = entries.filter((entry) => near(entry, landmark.lat, landmark.lon));
-    const detailed = close.some((entry) => entry.parts.length >= 4);
+    const detailed = close.some((entry) => entry.parts.length >= 4 || entry.kind === 'worship');
     if (detailed && !HAND_FIRST.has(landmark.id)) dropped.add(landmark.id);
-    else for (const entry of close) skipped.add(entry.id);
+    else
+      for (const entry of close) {
+        skipped.add(entry.id);
+        handHidden.push(...hiddenIds(entry));
+      }
   }
   for (const entry of entries) {
     if (skipped.has(entry.id)) continue;
@@ -597,7 +602,7 @@ for (const [key, items] of cells) {
 }
 const index = JSON.stringify({ cellLat: CELL_LAT, cellLon: CELL_LON, cells: [...cells.keys()].sort() });
 for (const dir of CELL_DIRS) writeFileSync(join(dir, 'index.json'), index);
-const hidden = [...new Set(generated.flatMap((item) => item.hide))].sort((a, b) => a - b);
+const hidden = [...new Set([...generated.flatMap((item) => item.hide), ...handHidden])].sort((a, b) => a - b);
 writeFileSync(HIDDEN_FILE, `export const HIDDEN_BUILDINGS: number[] = ${JSON.stringify(hidden)};
 `);
 const kinds = generated.reduce((acc, item) => ({ ...acc, [item.kind]: (acc[item.kind] ?? 0) + 1 }), {});

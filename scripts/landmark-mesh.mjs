@@ -2,6 +2,9 @@ import * as THREE from 'three';
 
 const METRE = 111_320;
 const GLASS_FLAG = 1;
+const THEME_FLAG = 200;
+const LEVEL_M = 3.66;
+export const THEMED = 'theme';
 
 const NAMED = {
   white: '#F2EFE8',
@@ -55,7 +58,7 @@ const ROOF_BY_MATERIAL = {
 };
 
 const WALL_PALETTE = ['#F0ECE3', '#F0ECE3', '#EBD9A6', '#A9563F', '#A39E94', '#9E4B3A', '#E9E2D0'];
-const ROOF_PALETTE = ['#4F5D5A', '#5B6266', '#6FAE98', '#4A5155', '#7A3E31'];
+const ROOF_PALETTE = ['#76847F', '#7F878C', '#6FAE98', '#79818A', '#9A5646'];
 const GLASS = '#33465C';
 const OPENING = '#2B2F36';
 const CROSS = '#D9B45A';
@@ -77,7 +80,14 @@ function parseColour(value) {
 }
 
 function soften(hex, towards = '#F4F1EA', amount = 0.18) {
+  if (hex === THEMED) return THEMED;
   return `#${new THREE.Color(hex).lerp(new THREE.Color(towards), amount).getHexString()}`;
+}
+
+function brighten(hex) {
+  const c = new THREE.Color(hex);
+  const light = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return light < 0.34 ? soften(hex, '#AEB6BC', 0.45) : hex;
 }
 
 const metres = (value) => {
@@ -145,6 +155,7 @@ class Mesh {
 
 const colourCache = new Map();
 function rgbaOf(color, glass) {
+  if (color === THEMED) return [255, 255, 255, THEME_FLAG];
   const key = `${color}${glass ? 'g' : ''}`;
   let value = colourCache.get(key);
   if (!value) {
@@ -538,7 +549,7 @@ function wallColour(tags, seed) {
 }
 
 function roofColour(tags, seed) {
-  return parseColour(tags['roof:colour']) ?? ROOF_BY_MATERIAL[tags['roof:material']] ?? ROOF_PALETTE[Math.floor(seed * 7.3 * ROOF_PALETTE.length) % ROOF_PALETTE.length];
+  return brighten(parseColour(tags['roof:colour']) ?? ROOF_BY_MATERIAL[tags['roof:material']] ?? ROOF_PALETTE[Math.floor(seed * 7.3 * ROOF_PALETTE.length) % ROOF_PALETTE.length]);
 }
 
 function orthodox(tags) {
@@ -561,9 +572,9 @@ function shapeOf(tags) {
 
 function addPart(mesh, points, tags, seed, defaults) {
   const box = orientedBox(points);
-  const base = metres(tags.min_height) ?? (metres(tags['building:min_level']) != null ? metres(tags['building:min_level']) * 3.2 : 0);
+  const base = metres(tags.min_height) ?? (metres(tags['building:min_level']) != null ? metres(tags['building:min_level']) * LEVEL_M : 0);
   const shape = shapeOf(tags) ?? defaults.shape ?? 'flat';
-  let top = metres(tags.height) ?? (metres(tags['building:levels']) != null ? metres(tags['building:levels']) * 3.2 + base : null) ?? defaults.height ?? base + 8;
+  let top = metres(tags.height) ?? (metres(tags['building:levels']) != null ? metres(tags['building:levels']) * LEVEL_M : null) ?? defaults.height ?? Math.max(base + 5, 8);
   let rise = metres(tags['roof:height']) ?? (metres(tags['roof:levels']) != null ? metres(tags['roof:levels']) * 2.8 : null);
   if (shape === 'flat') rise = 0;
   else if (rise == null) {
@@ -576,7 +587,7 @@ function addPart(mesh, points, tags, seed, defaults) {
   rise = Math.max(0, Math.min(rise, top - base - 0.5));
   const eave = top - rise;
   const wall = defaults.wall ?? wallColour(tags, seed);
-  const roof = parseColour(tags['roof:colour']) ?? ROOF_BY_MATERIAL[tags['roof:material']] ?? defaults.roof;
+  const roof = defaults.roof === THEMED ? THEMED : brighten(parseColour(tags['roof:colour']) ?? ROOF_BY_MATERIAL[tags['roof:material']] ?? defaults.roof);
   if (eave - base > 0.3) walls(mesh, points, base, eave, wall);
   if (base < 1.5 && eave - base > 3 && defaults.plinth !== false && Math.abs(ringArea(points)) > 30) {
     const plinth = offsetRing(points, 0.12);
@@ -640,10 +651,29 @@ function tower(mesh, box, west, total, wall, roof, seed, orthodoxStyle, christia
   if (christianStyle) crossAt(mesh, center, total, Math.max(1.2, side * 0.28));
 }
 
-const NEUTRAL_WALL = '#E4E1DA';
-const NEUTRAL_ROOF = '#8C9196';
 
-const featureIds = (id) => (id[0] === 'w' ? [Number(id.slice(1)) * 10, Number(id.slice(1)) * 10 + 2] : [Number(id.slice(1)) * 10, Number(id.slice(1)) * 10 + 3]);
+const MODEL_SKIN_M = 0.2;
+
+const tall = (tags) => !!tags && (tags.height != null || tags['building:levels'] != null || tags.min_height != null);
+
+const featureIds = (raw, tags) => {
+  const marked = raw.startsWith('+');
+  const id = marked ? raw.slice(1) : raw;
+  const base = Number(id.slice(1)) * 10;
+  const own = base + (id[0] === 'w' ? 2 : 3);
+  return marked || tall(tags) ? [base, own] : [own];
+};
+
+const skin = (points) => (points ? offsetRing(points, MODEL_SKIN_M) : null);
+
+export function hiddenIds(entry) {
+  const hide = [];
+  if (entry.rings.length) hide.push(...featureIds(entry.id, entry.tags));
+  for (const outline of entry.outlines ?? []) hide.push(...featureIds(outline, null));
+  for (const part of entry.parts ?? []) hide.push(...featureIds(part.id, part.tags));
+  for (const cover of entry.covers ?? []) hide.push(...featureIds(cover, null));
+  return hide;
+}
 
 export function landmarkMesh(entry) {
   const worship = entry.kind === 'worship' || !entry.kind;
@@ -651,29 +681,29 @@ export function landmarkMesh(entry) {
   const outer = rings.reduce((best, ring) => (Math.abs(ringArea(ring)) > Math.abs(ringArea(best)) ? ring : best));
   const lon0 = outer.slice(0, -1).reduce((sum, p) => sum + p[0], 0) / (outer.length - 1);
   const lat0 = outer.slice(0, -1).reduce((sum, p) => sum + p[1], 0) / (outer.length - 1);
-  const points = entry.rings.length ? localRing(outer, lon0, lat0) : null;
+  const points = entry.rings.length ? skin(localRing(outer, lon0, lat0)) : null;
   if (entry.rings.length && !points) return null;
   const tags = entry.tags;
   const seed = hash(entry.id);
   const area = points ? Math.abs(ringArea(points)) : 0;
   if (points && area < 12) return null;
-  const wall = worship ? wallColour(tags, seed) : parseColour(tags['building:colour']) ?? WALL_BY_MATERIAL[tags['building:material']] ?? NEUTRAL_WALL;
-  const roof = worship ? roofColour(tags, seed) : parseColour(tags['roof:colour']) ?? ROOF_BY_MATERIAL[tags['roof:material']] ?? NEUTRAL_ROOF;
+  const wall = worship ? wallColour(tags, seed) : THEMED;
+  const roof = worship ? roofColour(tags, seed) : THEMED;
   const mesh = new Mesh();
   const style = { orthodox: orthodox(tags), christian: worship && christian(tags) };
-  const parts = (entry.parts ?? []).map((part) => ({ id: part.id, tags: part.tags, points: localRing(part.ring, lon0, lat0) })).filter((part) => part.points && Math.abs(ringArea(part.points)) > 1);
+  const parts = (entry.parts ?? []).map((part) => ({ id: part.id, tags: part.tags, points: skin(localRing(part.ring, lon0, lat0)) })).filter((part) => part.points && Math.abs(ringArea(part.points)) > 1);
   const bell = tags.building === 'bell_tower' || tags['tower:type'] === 'bell_tower';
   const hide = [];
-  if (entry.rings.length) hide.push(...featureIds(entry.id));
-  for (const outline of entry.outlines ?? []) hide.push(...featureIds(outline));
-  for (const part of entry.parts ?? []) hide.push(...featureIds(part.id));
-  for (const cover of entry.covers ?? []) hide.push(...featureIds(cover));
+  if (entry.rings.length) hide.push(...featureIds(entry.id, tags));
+  for (const outline of entry.outlines ?? []) hide.push(...featureIds(outline, null));
+  for (const part of entry.parts ?? []) hide.push(...featureIds(part.id, part.tags));
+  for (const cover of entry.covers ?? []) hide.push(...featureIds(cover, null));
 
   if (parts.length) {
     let tallest = null;
     for (const part of parts) {
-      const own = parseColour(part.tags['building:colour']) ?? WALL_BY_MATERIAL[part.tags['building:material']];
-      const done = addPart(mesh, part.points, part.tags, seed, { wall: own ?? wall, roof, windows: worship, shape: 'flat' });
+      const own = worship ? parseColour(part.tags['building:colour']) ?? WALL_BY_MATERIAL[part.tags['building:material']] : null;
+      const done = addPart(mesh, part.points, part.tags, seed, { wall: own ?? wall, roof, windows: worship, shape: 'flat', plinth: worship });
       if (['pyramidal', 'onion', 'dome'].includes(done.shape) && (!tallest || done.top > tallest.top)) tallest = done;
     }
     if (tallest && style.christian) crossAt(mesh, tallest.center, tallest.top, Math.max(1.2, Math.min(3, tallest.box.W * 0.5)));
@@ -698,7 +728,7 @@ export function landmarkMesh(entry) {
     const small = area < 220 || tags.building === 'chapel';
     const tagged = metres(tags.height);
     const levels = metres(tags['building:levels']);
-    let eave = levels != null ? Math.max(4, levels * 3.4) : small ? 5 : area < 600 ? 8 : 11;
+    let eave = levels != null ? Math.max(4, levels * LEVEL_M) : small ? 5 : area < 600 ? 8 : 11;
     if (tagged != null && tagged < 22) eave = Math.max(3.5, tagged - Math.min(14, Math.max(1.5, box.W)));
     const shape = shapeOf(tags) ?? (tags.religion === 'muslim' ? 'flat' : 'gabled');
     const rise = shape === 'flat' ? 0 : metres(tags['roof:height']) ?? Math.min(14, Math.max(1.8, box.W * (small ? 0.9 : 1)));

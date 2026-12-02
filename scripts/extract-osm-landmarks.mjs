@@ -334,7 +334,7 @@ scanPbf(input, {
       const rings = footprints[index];
       const hits = ring.slice(0, -1).filter((point) => rings.some((r) => inside(point, r))).length;
       if (rings.some((r) => inside(center, r)) || hits >= (ring.length - 1) * 0.6) {
-        (out[index].covers ??= []).push(`w${id}`);
+        (out[index].covers ??= []).push(`${tags.height || tags['building:levels'] || tags.min_height ? '+' : ''}w${id}`);
         covered++;
         break;
       }
