@@ -62,7 +62,7 @@ const ROOF_PALETTE = ['#76847F', '#7F878C', '#6FAE98', '#79818A', '#9A5646'];
 const GLASS = '#33465C';
 const OPENING = '#2B2F36';
 const CROSS = '#D9B45A';
-const CLOCK = '#F6F3EA';
+const CLOCK = '#E6E0D0';
 
 function hash(text) {
   let h = 2166136261;
@@ -628,7 +628,7 @@ function tower(mesh, box, west, total, wall, roof, seed, orthodoxStyle, christia
     const mid = [(a[0] + b[0]) / 2 + n[0] * 0.07, (a[1] + b[1]) / 2 + n[1] * 0.07];
     const opening = Math.min(2.6, shaft * 0.12);
     for (const s of [-side * 0.2, side * 0.2]) archPanel(mesh, [mid[0] + d[0] * s, mid[1] + d[1] * s], d, n, side * 0.18, shaft - 1 - opening, opening, OPENING, false);
-    if (shaft > 14) disc(mesh, mid, d, n, shaft - 2.2 - opening - side * 0.3, side * 0.26, CLOCK);
+    if (shaft > 14 && !orthodoxStyle) disc(mesh, mid, d, n, shaft - 2.2 - opening - side * 0.3, side * 0.2, CLOCK);
   }
   if (orthodoxStyle) {
     const drum = squareRing(center, box.u, side * 0.6);

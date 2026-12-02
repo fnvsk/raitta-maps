@@ -116,7 +116,7 @@ void main() {
     vec3 wall = u_dark > 0.5 ? vec3(0.180, 0.192, 0.216) : vec3(0.839, 0.820, 0.784);
     color = (n.z > 0.6 ? roof : wall) * v_color;
   }
-  vec3 lit = color * (mix(0.66, 0.84, sky) + diffuse * 0.26);
+  vec3 lit = v_themed > 0.5 ? color * (mix(0.66, 0.84, sky) + diffuse * 0.26) : color * (mix(0.44, 0.74, sky) + diffuse * 0.56);
   if (u_dark > 0.5 && v_themed < 0.5) lit *= 0.6;
   if (v_glass > 0.5) {
     lit = u_dark > 0.5 ? vec3(0.94, 0.86, 0.68) * (0.62 + 0.2 * sky) : mix(v_color, vec3(0.6, 0.74, 0.86), 0.45) * (0.62 + diffuse * 0.35);
