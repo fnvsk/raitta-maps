@@ -26,3 +26,6 @@ android/app/build
 android/build
 
 server/search/target
+
+native/
+tsconfig.tsbuildinfo

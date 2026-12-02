@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useSheetSnap } from '@/components/Panel';
 import { StudentEvents } from '@/components/StudentEvents';
 import { BackButton, Card, Divided, SectionTitle, Toggle } from '@/components/ui';
+import { webLink } from '@/core/community';
 import { nameOfPoint } from '@/core/geocode';
 import { distanceM } from '@/core/geo';
 import { INSTITUTION_COLORS, regionCities, sendEvent, type Campus, type Institution } from '@/core/student';
@@ -173,7 +174,7 @@ function EventForm({ city, institutions, onClose }: { city: string; institutions
         languages,
         institution: institution || undefined,
         description: description.trim() || undefined,
-        url: url.trim() || undefined,
+        url: webLink(url) || undefined,
         start: start.toISOString(),
         end: end?.toISOString(),
         email: email.trim() || undefined,
@@ -305,11 +306,11 @@ function EventForm({ city, institutions, onClose }: { city: string; institutions
           </div>
           <div className="flex min-h-14 items-center gap-3 px-4 py-2">
             <Link2 className="size-5 shrink-0 text-(--muted-icon)" />
-            <input type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={t('student.eventLink')} className={bare} />
+            <input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} onBlur={() => setUrl(webLink(url))} placeholder={t('student.eventLink')} className={bare} />
           </div>
           <div className="flex min-h-14 items-center gap-3 px-4 py-2">
             <Mail className="size-5 shrink-0 text-(--muted-icon)" />
-            <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('contribute.email')} className={bare} />
+            <input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('contribute.email')} className={bare} />
           </div>
         </Divided>
       </Card>

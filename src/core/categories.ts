@@ -87,3 +87,27 @@ export function matchCategory(query: string): Category | null {
   }
   return best?.category ?? null;
 }
+
+const CYRILLIC = /\p{Script=Cyrillic}/u;
+const MAX_HINTS = 3;
+
+export function suggestCategories(query: string): { category: Category; word: string }[] {
+  const text = foldWord(query);
+  if (text.length < 2) return [];
+  const cyrillic = CYRILLIC.test(text);
+  const found: { category: Category; word: string }[] = [];
+  for (const { category, words } of folded) {
+    let best: string | null = null;
+    words.forEach((word, i) => {
+      if (CYRILLIC.test(word) !== cyrillic) return;
+      if (!word.startsWith(text) && !word.split(' ').some((part) => part.startsWith(text))) return;
+      const original = category.words[i];
+      if (!best || original.length < best.length) best = original;
+    });
+    if (best) found.push({ category, word: best });
+  }
+  return found
+    .sort((a, b) => a.word.length - b.word.length)
+    .slice(0, MAX_HINTS)
+    .map(({ category, word }) => ({ category, word: word.charAt(0).toLocaleUpperCase() + word.slice(1) }));
+}

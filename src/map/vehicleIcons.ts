@@ -3,6 +3,7 @@ import type { Map as MapLibre } from 'maplibre-gl';
 import { BRANDS } from '@/core/brands';
 import type { Mode } from '@/core/types';
 import { MODE_COLORS } from './layers';
+import { MY_PLACE_GLYPHS } from './myPlaceGlyphs';
 import { POI_GLYPH_PATHS, type PoiGlyph } from './poiGlyphs';
 
 const RATIO = 3;
@@ -202,19 +203,57 @@ function stopMini(mode: Mode) {
   return pixels(ctx);
 }
 
+export function myPlaceBadge(icon: string, color: string) {
+  const width = 44;
+  const height = 52;
+  const ctx = canvasFor(width, height);
+  const cx = width / 2;
+  const cy = 21;
+  ctx.save();
+  ctx.shadowColor = 'rgba(16, 24, 40, 0.35)';
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+  ctx.moveTo(cx - 6, cy + 14);
+  ctx.lineTo(cx, cy + 23);
+  ctx.lineTo(cx + 6, cy + 14);
+  ctx.fillStyle = WHITE;
+  ctx.fill();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+  const fill = ctx.createLinearGradient(0, cy - 14, 0, cy + 14);
+  fill.addColorStop(0, color);
+  fill.addColorStop(1, color);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.save();
+  ctx.translate(cx - 8.5, cy - 8.5);
+  ctx.scale(17 / 24, 17 / 24);
+  ctx.strokeStyle = WHITE;
+  ctx.lineWidth = 2.3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const d of MY_PLACE_GLYPHS[icon] ?? MY_PLACE_GLYPHS.pin) ctx.stroke(new Path2D(d));
+  ctx.restore();
+  return pixels(ctx);
+}
+
 function stopSign(mode: Mode) {
-  const size = 32;
+  const size = 26;
+  const middle = size / 2;
   const ctx = canvasFor(size, size);
   ctx.save();
-  softShadow(ctx);
-
-  if (mode === 'metro') dot(ctx, 16, 16, 13.5, WHITE);
-  else roundRect(ctx, 3, 3, 26, 26, 8.5, WHITE);
+  ctx.shadowColor = 'rgba(16, 24, 40, 0.22)';
+  ctx.shadowBlur = 2.5;
+  ctx.shadowOffsetY = 0.8;
+  dot(ctx, middle, middle, 10.8, 'rgba(255, 255, 255, 0.95)');
   ctx.restore();
-  if (mode === 'metro') dot(ctx, 16, 16, 11.5, MODE_COLORS[mode]);
-  else roundRect(ctx, 5, 5, 22, 22, 7, MODE_COLORS[mode]);
-  ctx.translate(7, 7);
-  ctx.scale(18 / 24, 18 / 24);
+  dot(ctx, middle, middle, 9.5, MODE_COLORS[mode]);
+  const glyph = 13;
+  ctx.translate((size - glyph) / 2, (size - glyph) / 2);
+  ctx.scale(glyph / 24, glyph / 24);
   GLYPHS[mode](ctx, MODE_COLORS[mode]);
   return pixels(ctx);
 }
@@ -767,6 +806,7 @@ export function provideVehicleIcon(map: MapLibre, id: string) {
   else if (kind === 'vehicle-pin') add(pin(mode));
   else if (kind === 'vehicle-glyph') add(glyph(mode));
   else if (kind === 'vehicle-dot') add(miniDot(mode));
+  else if (kind === 'my-place') add(myPlaceBadge(mode, line[0] ?? '#2478F2'));
   else if (kind === 'stop') add(stopSign(mode));
   else if (kind === 'stop-mini') add(stopMini(mode));
   else if (kind === 'fuel-pin') add(fuelPin());

@@ -570,6 +570,97 @@ html.ios-installed .app-shell {
   45% { opacity: 0.9; transform: scale(1); }
 }
 
+.snowfall {
+  contain: strict;
+}
+
+.snow-sway {
+  position: absolute;
+  inset: 0 -24px;
+  animation: snow-sway ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.snow-layer {
+  position: absolute;
+  inset: calc(var(--tile) * -1) 0 0;
+  background-repeat: repeat;
+  background-size: var(--tile) var(--tile);
+  animation: snow-fall linear infinite;
+  will-change: transform;
+}
+
+.snow-far {
+  --tile: 150px;
+  opacity: 0.55;
+  animation-duration: 16s;
+  background-image:
+    radial-gradient(circle at 12% 18%, #fff 0 1px, transparent 1.6px),
+    radial-gradient(circle at 58% 9%, #fff 0 0.9px, transparent 1.5px),
+    radial-gradient(circle at 84% 46%, #fff 0 1.1px, transparent 1.7px),
+    radial-gradient(circle at 33% 63%, #fff 0 0.9px, transparent 1.5px),
+    radial-gradient(circle at 71% 88%, #fff 0 1px, transparent 1.6px);
+}
+
+.snow-mid {
+  --tile: 230px;
+  opacity: 0.75;
+  animation-duration: 13s;
+  background-image:
+    radial-gradient(circle at 22% 30%, #fff 0 1.6px, transparent 2.3px),
+    radial-gradient(circle at 76% 14%, #fff 0 1.4px, transparent 2.1px),
+    radial-gradient(circle at 48% 72%, #fff 0 1.7px, transparent 2.4px),
+    radial-gradient(circle at 90% 80%, #fff 0 1.3px, transparent 2px);
+}
+
+.snow-near {
+  --tile: 340px;
+  opacity: 0.9;
+  animation-duration: 10s;
+  background-image:
+    radial-gradient(circle at 15% 40%, #fff 0 2.4px, transparent 3.2px),
+    radial-gradient(circle at 64% 22%, #fff 0 2px, transparent 2.8px),
+    radial-gradient(circle at 82% 70%, #fff 0 2.6px, transparent 3.4px);
+}
+
+.snow-sway-far {
+  animation-duration: 5s;
+}
+
+.snow-sway-mid {
+  animation-duration: 4s;
+  animation-delay: -1.5s;
+}
+
+.snow-sway-near {
+  animation-duration: 3.2s;
+  animation-delay: -0.8s;
+}
+
+@keyframes snow-fall {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, var(--tile), 0);
+  }
+}
+
+@keyframes snow-sway {
+  from {
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    transform: translate3d(14px, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowfall {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .festive-sparkle {
     animation: none;

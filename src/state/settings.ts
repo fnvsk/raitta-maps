@@ -19,6 +19,19 @@ export interface MapLayers {
 
 type Favorites = Record<string, string[]>;
 
+export type MyPlaceKind = 'home' | 'work' | 'custom';
+
+export interface MyPlace {
+  id: string;
+  kind: MyPlaceKind;
+  label?: string;
+  name: string;
+  lat: number;
+  lon: number;
+  icon?: string;
+  color?: string;
+}
+
 export interface FavoritePlace {
   path: string;
   name: string;
@@ -41,6 +54,7 @@ interface SettingsState {
   favoriteStops: Favorites;
   favoriteLines: Favorites;
   favoritePlaces: FavoritePlace[];
+  myPlaces: MyPlace[];
   
   recentPlaces: RecentPlace[];
   saveHistory: boolean;
@@ -80,6 +94,8 @@ interface SettingsState {
   toggleFavoriteStop: (id: string) => void;
   toggleFavoriteLine: (id: string) => void;
   toggleFavoritePlace: (place: FavoritePlace) => void;
+  saveMyPlace: (place: MyPlace) => void;
+  removeMyPlace: (id: string) => void;
   rememberPlace: (place: RecentPlace) => void;
   forgetPlaces: () => void;
   setSaveHistory: (saveHistory: boolean) => void;
@@ -111,6 +127,7 @@ export const useSettings = create<SettingsState>()(
       favoriteStops: {},
       favoriteLines: {},
       favoritePlaces: [],
+      myPlaces: [],
       recentPlaces: [],
       saveHistory: true,
       walkingPace: 'normal',
@@ -140,6 +157,12 @@ export const useSettings = create<SettingsState>()(
       toggleLayer: (layer) => set((s) => ({ layers: { ...s.layers, [layer]: !s.layers[layer] } })),
       toggleFavoriteStop: (id) => set((s) => ({ favoriteStops: toggled(s.favoriteStops, s.region, id) })),
       toggleFavoriteLine: (id) => set((s) => ({ favoriteLines: toggled(s.favoriteLines, s.region, id) })),
+      saveMyPlace: (place) =>
+        set((s) => {
+          const others = s.myPlaces.filter((item) => item.id !== place.id && (place.kind === 'custom' || item.kind !== place.kind));
+          return { myPlaces: [...others, place] };
+        }),
+      removeMyPlace: (id) => set((s) => ({ myPlaces: s.myPlaces.filter((item) => item.id !== id) })),
       toggleFavoritePlace: (place) =>
         set((s) => {
           const key = placeKey(place.path);

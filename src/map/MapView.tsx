@@ -25,8 +25,9 @@ import { useUi, type DriveCamera } from '@/state/ui';
 import { blendBearing } from '@/core/driving';
 import { compassHeading, watchCompass } from './compass';
 import { useIsDesktop, useResolvedTheme } from '@/theme';
-import { addAppLayers, MODE_COLORS, setSource, setWideView, SIGHT_ZOOMS } from './layers';
+import { addAppLayers, MODE_COLORS, setSource, setWideView, SIGHT_ZOOMS, STOP_ICON_SIZE, STOP_ICON_SIZE_STRONG } from './layers';
 import { buildStyle } from './style';
+import { plantTrees, TREE_FREE_LANDUSE, TREES_MIN_ZOOM, URBAN_BUILDINGS, type TreeArea, type TreeKind } from './trees';
 import { installPinchZoom } from './pinchZoom';
 import { campusIconId, provideVehicleIcon } from './vehicleIcons';
 import { lineTracker, type LineTracker } from './lineTrack';
@@ -52,7 +53,7 @@ const FINLAND_BOUNDS: [number, number, number, number] = [18.5, 58.8, 32.5, 70.6
 const TRAINS_BOUNDS: [number, number, number, number] = [14, 53, 37, 71.5];
 const TAP_TOLERANCE_PX = 12;
 const INTERACTIVE = [
-  'campuses','airports', 'airports-minor', 'search-pins', 'fuel-pins', 'charger-pins', 'road-signs', 'road-signs-minor', 'vehicles', 'favorite-places', 'landmarks', 'landmarks-mid', 'landmarks-near', 'route-stops-dot', 'stops-dot', 'car-alt-line', 'poi-brands', 'poi', 'poi-extra', 'place-label'];
+  'my-places', 'campuses','airports', 'airports-minor', 'search-pins', 'fuel-pins', 'charger-pins', 'road-signs', 'road-signs-minor', 'vehicles', 'favorite-places', 'landmarks', 'landmarks-mid', 'landmarks-near', 'route-stops-dot', 'stops-dot', 'car-alt-line', 'poi-brands', 'poi', 'poi-extra', 'place-label'];
 
 const DETAIL_PAGE = /\/(place|fuel|charging|road|airport|stops|vehicle|trains\/station)\/|\/area$/;
 const OSM_LETTERS = { n: 'node', w: 'way', r: 'relation' } as const;
@@ -185,6 +186,7 @@ export function MapView() {
       fadeDuration: 0,
     });
     mapRef.current = map;
+    if (import.meta.env.DEV) Object.assign(window, { __raittaMap: map, __raittaIcon: (id: string) => provideVehicleIcon(map, id) });
 
     map.touchZoomRotate.disable();
     map.touchPitch.disable();
@@ -314,6 +316,11 @@ export function MapView() {
       else if (hit.layer.id.startsWith('airports')) openDetail(`/airport/${hit.properties.iata}`);
       else if (hit.layer.id === 'search-pins') useUi.getState().pickPin(String(hit.properties.id));
       else if (hit.layer.id === 'favorite-places') openDetail(String(hit.properties.path));
+      else if (hit.layer.id === 'my-places') {
+        const [lon, lat] = (hit.geometry as GeoJSON.Point).coordinates;
+        useUi.getState().setRouteEnd({ role: 'to', name: String(hit.properties.name ?? ''), point: { lat, lon } });
+        navigateRef.current('/routes?view=plan');
+      }
       else if (hit.layer.id === 'campuses') {
         const [type, id] = String(hit.properties.osm ?? '').split('/');
         const at = (hit.geometry as GeoJSON.Point).coordinates;
@@ -352,6 +359,57 @@ export function MapView() {
       ui.setViewport({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() });
     };
     map.on('moveend', onViewChange);
+
+    let planted = '';
+    const plant = () => {
+      if (!styleReady.current || !map.getSource('trees')) return;
+      const zoom = map.getZoom();
+      const source = map.getSource('trees') as GeoJSONSource;
+      if (zoom < TREES_MIN_ZOOM - 0.3) {
+        if (planted) source.setData({ type: 'FeatureCollection', features: [] });
+        planted = '';
+        return;
+      }
+      const bounds = map.getBounds();
+      const pad = 0.25;
+      const width = bounds.getEast() - bounds.getWest();
+      const height = bounds.getNorth() - bounds.getSouth();
+      const view = { west: bounds.getWest() - width * pad, south: bounds.getSouth() - height * pad, east: bounds.getEast() + width * pad, north: bounds.getNorth() + height * pad };
+      const key = [view.west, view.south, view.east, view.north].map((v) => v.toFixed(4)).join(',');
+      if (key === planted) return;
+      planted = key;
+      const areas: TreeArea[] = [];
+      const collect = (layer: string, kind: (props: Record<string, unknown>) => TreeKind | null) => {
+        for (const feature of map.querySourceFeatures('map', { sourceLayer: layer })) {
+          const which = kind(feature.properties ?? {});
+          if (!which) continue;
+          const geometry = feature.geometry;
+          if (geometry.type === 'Polygon') areas.push({ kind: which, rings: geometry.coordinates as [number, number][][] });
+          else if (geometry.type === 'MultiPolygon') for (const polygon of geometry.coordinates) areas.push({ kind: which, rings: polygon as [number, number][][] });
+        }
+      };
+      collect('landcover', (props) => (props.class === 'wood' ? 'wood' : props.class === 'grass' ? 'grass' : null));
+      collect('park', () => 'park');
+      const blockers: [number, number][][][] = [];
+      const block = (layer: string, keep: (props: Record<string, unknown>) => boolean) => {
+        const features = map.querySourceFeatures('map', { sourceLayer: layer });
+        for (const feature of features) {
+          if (!keep(feature.properties ?? {})) continue;
+          const geometry = feature.geometry;
+          if (geometry.type === 'Polygon') blockers.push(geometry.coordinates as [number, number][][]);
+          else if (geometry.type === 'MultiPolygon') for (const polygon of geometry.coordinates) blockers.push(polygon as [number, number][][]);
+        }
+        return features.length;
+      };
+      const buildings = block('building', () => true);
+      block('landuse', (props) => TREE_FREE_LANDUSE.includes(String(props.class ?? '')));
+      block('water', () => true);
+      source.setData(plantTrees(areas, view, buildings > URBAN_BUILDINGS, blockers));
+    };
+    map.on('idle', plant);
+    map.on('style.load', () => {
+      planted = '';
+    });
 
     map.on('dragstart', () => {
       if (useUi.getState().follow) useUi.getState().setFollow(false);
@@ -503,9 +561,6 @@ export function MapView() {
     ['landmarks', 'landmarks-mid', 'landmarks-near'].forEach((id, tier) => map.setLayerZoomRange(id, zooms[tier], 24));
 
     for (const id of ['poi', 'poi-brands', 'poi-extra']) map.setLayerZoomRange(id, vehiclesShown ? 15.6 : 14, 24);
-    const buildingVisibility = layers.buildings3d ? 'visible' : 'none';
-    map.setLayoutProperty('building-walls', 'visibility', buildingVisibility);
-    map.setLayoutProperty('building-roof', 'visibility', buildingVisibility);
 
     const hiddenModes = trainsMode ? [] : [...(layers.buses && !driving ? [] : ['bus']), ...(layers.rail && !driving ? [] : RAIL_MODES)];
 
@@ -1055,7 +1110,31 @@ export function MapView() {
   }, [tracksWanted, styleVersion]);
 
   const studentMode = useSettings((s) => s.student);
+  const myPlaces = useSettings((s) => s.myPlaces);
+  const { t: translate } = useTranslation();
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleVersion || !styleReady.current || !map.getSource('my-places')) return;
+    setSource(map, 'my-places', {
+      type: 'FeatureCollection',
+      features: myPlaces.map((place) => {
+        const color = place.color ?? (place.kind === 'home' ? '#2478F2' : place.kind === 'work' ? '#8B5CF6' : '#F97316');
+        const icon = place.icon ?? (place.kind === 'home' ? 'house' : place.kind === 'work' ? 'briefcase' : 'pin');
+        const name = place.label?.trim() || (place.kind === 'custom' ? place.name : translate(`myPlaces.${place.kind}`));
+        return { type: 'Feature', geometry: { type: 'Point', coordinates: [place.lon, place.lat] }, properties: { id: place.id, name, color, icon: `my-place|${icon}|${color}` } };
+      }),
+    });
+  }, [myPlaces, styleVersion, translate]);
   const onStudentPage = routePath.startsWith('/student');
+  const transportPage = /^\/(routes|stops|vehicle|lines?)(\/|$)/.test(routePath);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleVersion || !styleReady.current || !map.getLayer('stops-dot')) return;
+    map.setLayoutProperty('stops-dot', 'icon-size', transportPage ? STOP_ICON_SIZE_STRONG : STOP_ICON_SIZE);
+    map.setPaintProperty('stops-dot', 'icon-opacity', transportPage ? 1 : 0.85);
+    map.setLayoutProperty('stops-label', 'text-font', [transportPage ? 'Noto Sans Bold' : 'Noto Sans Regular']);
+    map.setPaintProperty('stops-label', 'text-opacity', transportPage ? 1 : 0.85);
+  }, [transportPage, styleVersion]);
   const campusesShown = studentMode && routePath !== '/' && routePath !== '';
   campusesShownRef.current = campusesShown;
   useEffect(() => {
@@ -1089,22 +1168,31 @@ export function MapView() {
 
   const mapPick = useUi((s) => s.mapPick);
   const [pickAt, setPickAt] = useState<{ x: number; y: number } | null>(null);
+  const [pickMoving, setPickMoving] = useState(false);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapPick?.active) {
       setPickAt(null);
       return;
     }
+    const start = useUi.getState().mapPick?.start;
+    if (start) map.easeTo({ center: [start.lon, start.lat], zoom: Math.max(map.getZoom(), 16), duration: 600 });
     const place = () => {
       const point = map.project(map.getCenter());
       setPickAt({ x: point.x, y: point.y });
     };
     place();
+    const lift = () => setPickMoving(true);
+    const drop = () => setPickMoving(false);
     map.on('move', place);
     map.on('resize', place);
+    map.on('movestart', lift);
+    map.on('moveend', drop);
     return () => {
       map.off('move', place);
       map.off('resize', place);
+      map.off('movestart', lift);
+      map.off('moveend', drop);
     };
   }, [mapPick?.active]);
 
@@ -1133,7 +1221,7 @@ export function MapView() {
       <div ref={container} className="h-full w-full" />
       <Snowfall />
       {areaOutline && !onAreaPage && !mapPick?.active && <AreaChip name={areaOutline.name} />}
-      {mapPick?.active && pickAt && <MapPickOverlay at={pickAt} onDone={() => {
+      {mapPick?.active && pickAt && <MapPickOverlay at={pickAt} hint={mapPick.hint} moving={pickMoving} onDone={() => {
         const center = mapRef.current?.getCenter();
         useUi.getState().finishMapPick(center ? { lat: center.lat, lon: center.lng } : null);
       }} />}
@@ -1141,20 +1229,26 @@ export function MapView() {
   );
 }
 
-function MapPickOverlay({ at, onDone }: { at: { x: number; y: number }; onDone: () => void }) {
+function MapPickOverlay({ at, hint, moving, onDone }: { at: { x: number; y: number }; hint?: string; moving: boolean; onDone: () => void }) {
   const { t } = useTranslation();
   return (
     <>
-      <div className="pointer-events-none absolute z-20" style={{ left: at.x, top: at.y, transform: 'translate(-50%, -100%)' }}>
-        <svg width="44" height="56" viewBox="0 0 44 56" aria-hidden="true" className="drop-shadow-[0_6px_10px_rgba(0,0,0,0.35)]">
-          <path d="M22 2C11.5 2 3 10.4 3 20.8 3 34.5 22 54 22 54s19-19.5 19-33.2C41 10.4 32.5 2 22 2Z" fill="#2478F2" stroke="#fff" strokeWidth="3" />
-          <circle cx="22" cy="21" r="7" fill="#fff" />
-        </svg>
+      <div
+        className="pointer-events-none absolute z-20 rounded-full bg-black/30 blur-[1.5px] transition-all duration-200"
+        style={{ left: at.x, top: at.y, width: moving ? 18 : 12, height: moving ? 7 : 5, transform: 'translate(-50%, -50%)', opacity: moving ? 0.45 : 0.7 }}
+      />
+      <div
+        className="pointer-events-none absolute z-20 flex flex-col items-center transition-transform duration-200 ease-out"
+        style={{ left: at.x, top: at.y, transform: `translate(-50%, -100%) translateY(${moving ? -12 : -2}px)` }}
+      >
+        <span className="grid size-[38px] place-items-center rounded-full border-[3px] border-white bg-primary shadow-[0_6px_16px_rgba(16,24,40,0.35)]">
+          <span className="size-3 rounded-full bg-white" />
+        </span>
+        <span className="h-4 w-[3px] rounded-b-full bg-white shadow-[0_2px_4px_rgba(16,24,40,0.3)]" />
       </div>
-      <div className="pointer-events-none absolute z-20 size-2 rounded-full bg-black/40" style={{ left: at.x - 4, top: at.y - 4 }} />
       <div className="safe-top pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
         <div className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-[22px] bg-card p-2 pl-4 shadow-xl">
-          <span className="min-w-0 flex-1 text-[14px] leading-snug font-medium">{t('student.pickHint')}</span>
+          <span className="min-w-0 flex-1 text-[14px] leading-snug font-medium">{hint ?? t('student.pickHint')}</span>
           <button type="button" onClick={() => useUi.getState().finishMapPick(null)} className="press h-10 shrink-0 rounded-full bg-raised px-4 text-[14px] font-semibold">
             {t('common.close')}
           </button>

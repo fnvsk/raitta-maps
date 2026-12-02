@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { allow, originOk } from './_limit.mjs';
 import { put } from '@vercel/blob';
 import { cityKey } from './_student-sources.mjs';
 
@@ -36,9 +37,11 @@ async function telegram(method, body) {
 
 export default async function handler(req, res) {
   const origin = req.headers.origin;
-  if (!ORIGINS.has(origin)) return res.status(403).end();
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Vary', 'Origin');
+  if (!originOk(req, ORIGINS)) return res.status(403).end();
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Methods', 'POST');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -72,6 +75,9 @@ export default async function handler(req, res) {
   if (url === null) return res.status(400).json({ error: 'url' });
   if (email && !EMAIL.test(email)) return res.status(400).json({ error: 'email' });
 
+  const blocked = await allow(req, 'event', JSON.stringify([title.toLowerCase(), city.toLowerCase(), new Date(start).toISOString().slice(0, 16)]));
+  if (blocked) return res.status(429).json({ error: blocked });
+
   const id = randomBytes(9).toString('base64url');
   const record = {
     id,
@@ -100,7 +106,7 @@ export default async function handler(req, res) {
     `<b>🎓 Новое студенческое событие</b>${language ? ` · ${escapeHtml(language)}` : ''}`,
     `<b>${escapeHtml(title)}</b>`,
     `🗓 ${escapeHtml(when)}${Number.isFinite(end) ? ` – ${escapeHtml(new Intl.DateTimeFormat('fi-FI', { timeStyle: 'short', timeZone: 'Europe/Helsinki' }).format(end))}` : ''}`,
-    `📍 ${escapeHtml([place, city].filter(Boolean).join(', '))}${located ? ` · <a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}">карта</a>` : ''}`,
+    `📍 ${escapeHtml([place, city].filter(Boolean).join(', '))}${located ? ` · <a href="${escapeHtml(`https://maps.raitta.fi/place/pt/${lat.toFixed(5)},${lon.toFixed(5)}?${new URLSearchParams({ name: place || title, lat: lat.toFixed(6), lon: lon.toFixed(6) })}`)}">на карте RAITTA</a>` : ''}`,
     institution ? `🏫 ${escapeHtml(institution.toUpperCase())}` : '',
     languages.length ? `🗣 ${languages.map((code) => code.toUpperCase()).join(' · ')}` : '',
     url ? `🔗 ${escapeHtml(url)}` : '',

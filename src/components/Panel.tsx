@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useUi, type Snap } from '@/state/ui';
+import { useRevealOnFocus } from './keyboard';
 
 const PEEK_PX = 236;
 
@@ -60,12 +61,14 @@ export function BottomSheet({
   withTabBar,
   routeKey,
   driving = false,
+  keyboardInset = 0,
 }: {
   children: ReactNode;
   withTabBar: boolean;
   routeKey: string;
 
   driving?: boolean;
+  keyboardInset?: number;
 }) {
   const viewport = useViewportHeight();
   const snap = useUi((s) => s.snap);
@@ -79,6 +82,7 @@ export function BottomSheet({
   const [contentHeight, setContentHeight] = useState(PEEK_PX);
 
   const [fold, setFold] = useState<number | null>(null);
+  useRevealOnFocus(scroller, keyboardInset);
   useEffect(() => {
     const element = content.current;
     if (!element) return;
@@ -216,7 +220,7 @@ export function BottomSheet({
       <div
         ref={scroller}
         className={`px-4 pb-6 ${snap === 'full' ? 'scroll-area' : 'overflow-hidden'}`}
-        style={{ height: heights[snap] - HANDLE_PX, paddingBottom: heights.contentBottom, touchAction: snap === 'full' ? 'pan-y' : 'none' }}
+        style={{ height: heights[snap] - HANDLE_PX, paddingBottom: heights.contentBottom + keyboardInset, touchAction: snap === 'full' ? 'pan-y' : 'none' }}
       >
         <div ref={content} data-folded={snap === 'mini' && fold !== null ? '' : undefined}>
           {children}

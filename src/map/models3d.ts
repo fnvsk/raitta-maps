@@ -7,9 +7,7 @@ import { MODE_COLORS } from './layers';
 export const MODEL_LAYER_ID = 'raita-models';
 
 const MIN_VEHICLE_ZOOM = 14.5;
-const MIN_LANDMARK_ZOOM = 12;
 const MAX_INSTANCES = 800;
-const LANDMARK_RANGE_M = 40_000;
 
 const MIN_CAMPUS_ZOOM = 13;
 const MAX_CAMPUSES = 300;
@@ -53,25 +51,6 @@ const column = (bottom: number, top: number, height: number, z: number, color: s
     new THREE.CylinderGeometry(top, bottom, height, sides).rotateX(Math.PI / 2).translate(x, y, z + height / 2),
     color,
   );
-
-const dome = (radius: number, z: number, color: string, x = 0, y = 0) =>
-  paint(
-    new THREE.SphereGeometry(radius, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).translate(x, y, z),
-    color,
-  );
-
-const gable = (length: number, width: number, height: number, x: number, y: number, z: number, color: string) => {
-  const profile = new THREE.Shape();
-  profile.moveTo(-width / 2, 0);
-  profile.lineTo(width / 2, 0);
-  profile.lineTo(0, height);
-  profile.closePath();
-  const geometry = new THREE.ExtrudeGeometry(profile, { depth: length, bevelEnabled: false })
-    .rotateY(Math.PI / 2)
-    .rotateX(Math.PI / 2)
-    .translate(x - length / 2, y, z);
-  return paint(geometry, color);
-};
 
 const merge = (parts: Part[]) => {
   const flat = parts.map((p) => (p.index ? p.toNonIndexed() : p));
@@ -295,10 +274,6 @@ function softDisc() {
   return new THREE.CanvasTexture(canvas);
 }
 
-const CONCRETE = '#E9ECEF';
-const COPPER = '#5E9B86';
-const BRICK = '#9E4C36';
-const PLASTER = '#F4F1E8';
 
 const TASSEL = '#F7C948';
 const CAMPUS_HOVER_M = 30;
@@ -326,120 +301,6 @@ function mortarboard(type: ModelCampus['type']) {
   ]);
 }
 
-const LANDMARKS: { name: string; lat: number; lon: number; rotation?: number; build: () => Part }[] = [
-  {
-    name: 'Näsinneula',
-    lat: 61.50497,
-    lon: 23.74329,
-    build: () =>
-      merge([
-        column(16, 13, 4, 0, '#C9CED4'),
-        column(10, 6.5, 118, 4, CONCRETE),
-        column(6.5, 18, 8, 116, CONCRETE),
-        column(18, 18, 3.4, 124, GLASS),
-        column(18, 17, 3, 127.4, CONCRETE),
-        column(17, 17, 3, 130.4, GLASS),
-        column(17, 10, 5, 133.4, CONCRETE),
-        column(2.2, 0.5, 30, 138, '#E2564B', 0, 0, 10),
-      ]),
-  },
-  {
-    name: 'Helsinki Cathedral',
-    lat: 60.17042,
-    lon: 24.95218,
-    build: () =>
-      merge([
-        box(62, 26, 25, 0, 0, 6, PLASTER),
-        box(26, 62, 25, 0, 0, 6, PLASTER),
-        box(70, 34, 6, 0, 0, 0, '#D8D3C6'),
-        box(34, 70, 6, 0, 0, 0, '#D8D3C6'),
-        ...[-1, 1].flatMap((side) => [
-          gable(30, 28, 7, side * 16, 0, 31, '#7AA899'),
-          box(24, 10, 12, 0, side * 32, 6, PLASTER),
-          ...[-9, -3, 3, 9].map((x) => column(1.1, 1.1, 14, 6, PLASTER, x, side * 36, 10)),
-        ]),
-        column(13, 13, 15, 31, PLASTER),
-        dome(14, 46, COPPER),
-        column(1.8, 1.4, 6, 59, '#E3C766', 0, 0, 10),
-        ...[
-          [-1, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1],
-        ].flatMap(([x, y]) => [
-          column(4, 4, 8, 31, PLASTER, x * 19, y * 19),
-          dome(4.4, 39, COPPER, x * 19, y * 19),
-        ]),
-      ]),
-  },
-  {
-    name: 'Helsinki Central Station tower',
-    lat: 60.1713,
-    lon: 24.9436,
-    build: () =>
-      merge([
-        box(13, 13, 42, 0, 0, 0, '#B8BBA8'),
-        box(14, 14, 1, 0, 0, 34, '#F4EFD8'),
-        box(10, 10, 5, 0, 0, 42, '#A9AC98'),
-        column(4.5, 0.6, 7, 47, COPPER, 0, 0, 8),
-      ]),
-  },
-  {
-    name: 'Turku Cathedral',
-    lat: 60.45245,
-    lon: 22.27845,
-    build: () =>
-      merge([
-        box(82, 32, 22, 8, 0, 0, BRICK),
-        gable(82, 32, 12, 8, 0, 22, '#7C3A2C'),
-        box(15, 15, 62, -40, 0, 0, BRICK),
-        column(8.5, 0.5, 39, 62, '#3E5C50', -40, 0, 8),
-      ]),
-  },
-  {
-    name: 'Turku Castle',
-    lat: 60.43534,
-    lon: 22.22862,
-    rotation: -38,
-    build: () =>
-      merge([
-        box(118, 36, 22, 0, 0, 0, PLASTER),
-        gable(118, 36, 13, 0, 0, 22, '#5B3C33'),
-        box(44, 18, 34, -6, 0, 0, PLASTER),
-        gable(44, 18, 10, -6, 0, 34, '#5B3C33'),
-        column(9, 9, 30, 0, PLASTER, 60, 12),
-        column(10, 0.5, 12, 30, '#5B3C33', 60, 12),
-        column(9, 9, 30, 0, PLASTER, 60, -12),
-        column(10, 0.5, 12, 30, '#5B3C33', 60, -12),
-      ]),
-  },
-  {
-    name: 'Puijo Tower',
-    lat: 62.90943,
-    lon: 27.6553,
-    build: () =>
-      merge([
-        column(7, 5.5, 64, 0, CONCRETE),
-        column(11, 13, 3, 62, CONCRETE),
-        column(13, 13, 4, 65, GLASS),
-        column(13, 9, 3, 69, CONCRETE),
-        column(1.2, 0.4, 8, 72, '#E2564B', 0, 0, 8),
-      ]),
-  },
-  {
-    name: 'Oulu Cathedral',
-    lat: 65.01464,
-    lon: 25.47582,
-    build: () =>
-      merge([
-        box(44, 24, 20, 6, 0, 0, '#EBD9AC'),
-        gable(44, 24, 7, 6, 0, 20, '#7C8A86'),
-        box(12, 12, 38, -20, 0, 0, PLASTER),
-        dome(6.5, 38, COPPER, -20, 0),
-        column(1.2, 0.3, 9, 44, '#E3C766', -20, 0, 8),
-      ]),
-  },
-];
 
 export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions): CustomLayerInterface {
   let map: MapLibre;
@@ -490,14 +351,6 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
     fleets.set(shape, { body, parts: [make(model.detail, material), make(model.lights, lampMaterial)] });
   }
 
-  const landmarks = LANDMARKS.map((landmark) => {
-    const mesh = new THREE.Mesh(landmark.build(), material);
-    mesh.frustumCulled = false;
-    mesh.rotation.z = THREE.MathUtils.degToRad(landmark.rotation ?? 0);
-    world.add(mesh);
-    return { ...landmark, mesh, mercator: MercatorCoordinate.fromLngLat([landmark.lon, landmark.lat]) };
-  });
-
   const campusFleets = (Object.keys(CAMPUS_COLORS) as ModelCampus['type'][]).map((type) => {
     const mesh = new THREE.InstancedMesh(mortarboard(type), material, MAX_CAMPUSES);
     mesh.frustumCulled = false;
@@ -533,7 +386,6 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
     onRemove() {
       for (const { body, parts } of fleets.values()) for (const mesh of [body, ...parts]) mesh.geometry.dispose();
       lampMaterial.dispose();
-      for (const { mesh } of landmarks) mesh.geometry.dispose();
       for (const { mesh, halo } of campusFleets) {
         mesh.geometry.dispose();
         halo.geometry.dispose();
@@ -555,12 +407,6 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
       camera.projectionMatrix = projection
         .multiply(new THREE.Matrix4().makeTranslation(origin.x, origin.y, 0))
         .multiply(new THREE.Matrix4().makeScale(metre, metre, metre));
-
-      for (const landmark of landmarks) {
-        const [x, y] = toLocal(landmark.mercator.x, landmark.mercator.y);
-        landmark.mesh.visible = zoom >= MIN_LANDMARK_ZOOM && Math.hypot(x, y) < LANDMARK_RANGE_M;
-        landmark.mesh.position.set(x, y, 0);
-      }
 
       const counts = new Map<VehicleShape, number>();
       let glowing = 0;

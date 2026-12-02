@@ -122,8 +122,8 @@ interface UiState {
   setSearchPins: (pins: SearchPin[] | null) => void;
 
   pickedPin: { id: string; key: number } | null;
-  mapPick: { active: boolean; point: { lat: number; lon: number } | null; key: number } | null;
-  startMapPick: () => void;
+  mapPick: { active: boolean; point: { lat: number; lon: number } | null; key: number; hint?: string; owner?: string; start?: { lat: number; lon: number } } | null;
+  startMapPick: (options?: { hint?: string; owner?: string; start?: { lat: number; lon: number } }) => void;
   finishMapPick: (point: { lat: number; lon: number } | null) => void;
   pickPin: (id: string) => void;
 }
@@ -188,7 +188,7 @@ export const useUi = create<UiState>((set) => ({
   setSearchPins: (searchPins) => set({ searchPins }),
   pickedPin: null,
   mapPick: null,
-  startMapPick: () => set((s) => ({ mapPick: { active: true, point: null, key: (s.mapPick?.key ?? 0) + 1 } })),
-  finishMapPick: (point) => set((s) => ({ mapPick: { active: false, point, key: s.mapPick?.key ?? 0 } })),
+  startMapPick: (options) => set((s) => ({ mapPick: { active: true, point: null, key: (s.mapPick?.key ?? 0) + 1, ...options } })),
+  finishMapPick: (point) => set((s) => ({ mapPick: { ...s.mapPick, active: false, point, key: s.mapPick?.key ?? 0 } })),
   pickPin: (id) => set((s) => ({ pickedPin: { id, key: (s.pickedPin?.key ?? 0) + 1 } })),
 }));

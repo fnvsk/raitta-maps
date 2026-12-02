@@ -1,4 +1,6 @@
+import { LANDMARK_POINTS, landmarkModelsGeoJson } from './landmarkModels';
 import type { PoiGlyph } from './poiGlyphs';
+import { TREES_MIN_ZOOM } from './trees';
 import { brandIconExpression } from '@/core/brands';
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 
@@ -12,6 +14,12 @@ interface Palette {
   health: string;
   building: string;
   buildingTop: string;
+  buildingWall: string;
+  roofTones: string[];
+  wallTones: string[];
+  leaves: string[];
+  firs: string[];
+  trunk: string;
   roadMinor: string;
   roadMajor: string;
   roadMotorway: string;
@@ -27,56 +35,70 @@ interface Palette {
 }
 
 const LIGHT: Palette = {
-  land: '#E9E7E1',
-  water: '#9CCBE8',
-  park: '#C4E0B6',
-  wood: '#CCE4C0',
-  residential: '#E5E3DD',
-  campus: '#F3E9D2',
-  health: '#F8DEDC',
-  building: '#DAD8D1',
-  buildingTop: '#B9BDC4',
-  roadMinor: '#F8F7F4',
+  land: '#EAE8E2',
+  water: '#98C6E8',
+  park: '#C3DFB4',
+  wood: '#BCDAAD',
+  residential: '#E3E1DA',
+  campus: '#EDE3D0',
+  health: '#F1DCDA',
+  building: '#D6D3CB',
+  buildingTop: '#DFDCD5',
+  buildingWall: '#C9C5BC',
+  leaves: ['#86B46E', '#78A962', '#93BE78'],
+  firs: ['#5C8F5B', '#527F52', '#679A62'],
+  trunk: '#8A6A4E',
+  roofTones: ['#CFCAC0', '#C3BEB4', '#D6CEC0', '#BEC2C6', '#C9C1B7', '#B9B3AA'],
+  wallTones: ['#DCD8D0', '#D2CDC4', '#E0D9CD', '#CED1D4', '#D6CFC6', '#C9C3BA'],
+  roadMinor: '#FBFBF9',
   roadMajor: '#FFFFFF',
-  roadMotorway: '#F7D98C',
-  casing: '#D8D5CE',
-  rail: '#B9B6AE',
-  tramTrack: '#CDB2EC',
-  metroTrack: '#F2BE9A',
-  label: '#3A4152',
-  labelMuted: '#6B7385',
-  halo: '#F3F2EE',
-  waterLabel: '#3F7FAE',
+  roadMotorway: '#F3C96A',
+  casing: '#CFCBC2',
+  rail: '#BDB9B1',
+  tramTrack: '#C4ADE8',
+  metroTrack: '#EDB894',
+  label: '#2F3239',
+  labelMuted: '#6E737D',
+  halo: '#F1F0EC',
+  waterLabel: '#3F79AC',
 };
 
 const DARK: Palette = {
-  land: '#141B2B',
-  water: '#0B2A4E',
-  park: '#16362B',
-  wood: '#15322B',
-  residential: '#182133',
-  campus: '#2A2A2E',
-  health: '#35232C',
-  building: '#222D42',
-  buildingTop: '#35435C',
-  roadMinor: '#2E3A52',
-  roadMajor: '#3F4D69',
-  roadMotorway: '#7A6A3C',
-  casing: '#0F1522',
-  rail: '#465370',
-  tramTrack: '#4E3D78',
-  metroTrack: '#6E4630',
-  label: '#E4E9F2',
-  labelMuted: '#9AA6BC',
-  halo: '#0E1422',
-  waterLabel: '#6FA8D6',
+  land: '#1D2026',
+  water: '#162F48',
+  park: '#1D3428',
+  wood: '#1B3125',
+  residential: '#21242B',
+  campus: '#2B2A27',
+  health: '#33272B',
+  building: '#2A2D34',
+  buildingTop: '#3A3E47',
+  buildingWall: '#30343C',
+  leaves: ['#305C3B', '#2B5335', '#376443'],
+  firs: ['#24493A', '#203F33', '#2A5240'],
+  trunk: '#4B3D32',
+  roofTones: ['#3A3E47', '#34383F', '#3E3B38', '#33393F', '#3B3D44', '#2F3238'],
+  wallTones: ['#30343C', '#2C3036', '#34312F', '#2A2F35', '#31333A', '#282B30'],
+  roadMinor: '#353941',
+  roadMajor: '#454A54',
+  roadMotorway: '#8C7442',
+  casing: '#16181D',
+  rail: '#4B4F59',
+  tramTrack: '#5A4A82',
+  metroTrack: '#7C5236',
+  label: '#E7E8EB',
+  labelMuted: '#A0A4AD',
+  halo: '#17191E',
+  waterLabel: '#86AFD3',
 };
 
 const BRAND_ICON = brandIconExpression();
+const BUILDINGS_RISE_ZOOM = 15;
+const BUILDINGS_FULL_ZOOM = 16.4;
 
 export const POI_CATEGORIES = {
   education: {
-    color: '#C2780A',
+    color: '#B98A4E',
     glyph: 'cap',
     classes: {
       school: 'cap',
@@ -93,29 +115,29 @@ export const POI_CATEGORIES = {
     },
   },
   grocery: {
-    color: '#D97706',
+    color: '#E39B3B',
     glyph: 'cart',
     classes: { grocery: 'cart', supermarket: 'cart', convenience: 'basket', bakery: 'croissant', alcohol_shop: 'wine', butcher: 'beef' },
   },
   food: {
-    color: '#EA580C',
+    color: '#EC8A4F',
     glyph: 'utensils',
     classes: { restaurant: 'utensils', fast_food: 'burger', cafe: 'coffee', bar: 'cocktail', beer: 'beer', ice_cream: 'icecream', nightclub: 'music', internet_cafe: 'monitor' },
   },
   shop: {
-    color: '#CA8A04',
+    color: '#D7A743',
     glyph: 'bag',
     classes: { shop: 'bag', clothing_store: 'shirt', department_store: 'store', mall: 'store', hardware: 'hammer', furniture: 'sofa', bicycle: 'bike', music: 'music' },
   },
   health: {
-    color: '#DC2626',
+    color: '#E36F6F',
     glyph: 'hospital',
     classes: { hospital: 'hospital', pharmacy: 'pill', doctors: 'stethoscope', dentist: 'stethoscope', clinic: 'stethoscope', healthcare: 'stethoscope' },
   },
-  beauty: { color: '#DB2777', glyph: 'scissors', classes: { hairdresser: 'scissors', tanning_salon: 'sun' } },
-  pets: { color: '#A16207', glyph: 'paw', classes: { veterinary: 'paw', dog_park: 'dog', pet_grooming: 'paw', animal_boarding: 'paw', animal_shelter: 'heart' } },
+  beauty: { color: '#DD7AA3', glyph: 'scissors', classes: { hairdresser: 'scissors', tanning_salon: 'sun' } },
+  pets: { color: '#B48B5C', glyph: 'paw', classes: { veterinary: 'paw', dog_park: 'dog', pet_grooming: 'paw', animal_boarding: 'paw', animal_shelter: 'heart' } },
   culture: {
-    color: '#7C3AED',
+    color: '#9B83DC',
     glyph: 'landmark',
     classes: {
       museum: 'landmark',
@@ -132,7 +154,7 @@ export const POI_CATEGORIES = {
     },
   },
   fun: {
-    color: '#C026D3',
+    color: '#C17BCF',
     glyph: 'ticket',
     classes: {
       events_venue: 'ticket',
@@ -152,9 +174,9 @@ export const POI_CATEGORIES = {
       hackerspace: 'monitor',
     },
   },
-  lodging: { color: '#4F46E5', glyph: 'bed', classes: { lodging: 'bed', hotel: 'bed', apartment: 'bed' } },
+  lodging: { color: '#7F87E3', glyph: 'bed', classes: { lodging: 'bed', hotel: 'bed', apartment: 'bed' } },
   nature: {
-    color: '#16A34A',
+    color: '#56B07A',
     glyph: 'trees',
     classes: {
       park: 'trees',
@@ -180,14 +202,14 @@ export const POI_CATEGORIES = {
     },
   },
   car: {
-    color: '#334155',
+    color: '#6E819B',
     glyph: 'car',
     classes: { car: 'car', car_repair: 'wrench', car_wash: 'car', motorcycle: 'car', car_rental: 'car', boat_rental: 'sailboat', vehicle_inspection: 'wrench' },
   },
-  office: { color: '#64748B', glyph: 'briefcase', classes: { office: 'briefcase', coworking_space: 'briefcase' } },
-  craft: { color: '#9A3412', glyph: 'hammer', classes: { craft: 'hammer' } },
+  office: { color: '#8B95A5', glyph: 'briefcase', classes: { office: 'briefcase', coworking_space: 'briefcase' } },
+  craft: { color: '#B1785A', glyph: 'hammer', classes: { craft: 'hammer' } },
   service: {
-    color: '#475569',
+    color: '#7E8BA0',
     glyph: 'star',
     classes: {
       bank: 'banknote',
@@ -402,7 +424,7 @@ const SUBCLASS_GLYPHS: Record<string, Record<string, PoiGlyph>> = {
   craft: CRAFT_GLYPHS,
 };
 
-const categoryOfClass = (cls: string) =>
+export const categoryOfClass = (cls: string) =>
   (Object.entries(POI_CATEGORIES) as [PoiCategory, (typeof POI_CATEGORIES)[PoiCategory]][]).find(([, { classes }]) => cls in classes)?.[0];
 
 export const POI_ICONS: { category: PoiCategory; glyph: PoiGlyph }[] = (() => {
@@ -418,6 +440,12 @@ export const POI_ICONS: { category: PoiCategory; glyph: PoiGlyph }[] = (() => {
   }
   return [...seen.values()];
 })();
+
+function mixHex(a: string, b: string, amount: number) {
+  const parse = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const [x, y] = [parse(a), parse(b)];
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * amount).toString(16).padStart(2, '0')).join('')}`;
+}
 
 export const poiIconId = (category: PoiCategory, glyph: PoiGlyph) => `poi|${category}|${glyph}`;
 
@@ -465,12 +493,6 @@ const roadClass = (cases: Record<string, number>, fallback: number): ExpressionS
   return expression as ExpressionSpecification;
 };
 
-const MODELLED_BUILDINGS: [number, number][] = [
-  [24.95218, 60.17042],
-  [22.27845, 60.45245],
-  [22.22862, 60.43534],
-  [25.47582, 65.01464],
-];
 const MODEL_CLEARANCE_M = 30;
 
 const ROADS = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track', 'path'];
@@ -501,18 +523,15 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
   ];
   const road = ['in', ['get', 'class'], ['literal', ROADS]] as ExpressionSpecification;
   const height: ExpressionSpecification = ['coalesce', ['get', 'render_height'], 8];
+  const toneIndex: ExpressionSpecification = ['%', ['+', ['floor', ['*', height, 2.7]], ['floor', ['*', ['coalesce', ['get', 'render_min_height'], 0], 1.3]], ['to-number', ['id'], 0]], 6];
+  const tone = (tones: string[]): ExpressionSpecification =>
+    ['match', toneIndex, ...tones.slice(0, -1).flatMap((color, i) => [i, color]), tones[tones.length - 1]] as unknown as ExpressionSpecification;
   const standing = [
     'all',
     ['!=', ['get', 'hide_3d'], true],
-    ['>', ['distance', { type: 'MultiPoint', coordinates: MODELLED_BUILDINGS }], MODEL_CLEARANCE_M],
+    ['>', ['distance', { type: 'MultiPoint', coordinates: LANDMARK_POINTS }], MODEL_CLEARANCE_M],
   ] as unknown as ExpressionSpecification;
 
-  const facade: ExpressionSpecification = [
-    'case',
-    ['>=', height, 32],
-    'facade-glass',
-    ['match', ['%', ['floor', ['*', height, 3]], 3], 0, 'facade-plaster', 1, 'facade-brick', 'facade-stone'],
-  ];
 
   const layers: LayerSpecification[] = [
     { id: 'background', type: 'background', paint: { 'background-color': c.land } },
@@ -662,14 +681,14 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       type: 'fill-extrusion',
       source: 'map',
       'source-layer': 'building',
-      minzoom: 14,
+      minzoom: BUILDINGS_RISE_ZOOM,
       filter: standing,
-      layout: { visibility: 'none' },
       paint: {
-        'fill-extrusion-pattern': facade,
-        'fill-extrusion-height': height,
-        'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+        'fill-extrusion-color': tone(c.wallTones),
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], BUILDINGS_RISE_ZOOM, 0, BUILDINGS_FULL_ZOOM, height],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], BUILDINGS_RISE_ZOOM, 0, BUILDINGS_FULL_ZOOM, ['coalesce', ['get', 'render_min_height'], 0]],
         'fill-extrusion-vertical-gradient': true,
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], BUILDINGS_RISE_ZOOM, 0, BUILDINGS_RISE_ZOOM + 0.6, 1],
       },
     },
     {
@@ -677,13 +696,47 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       type: 'fill-extrusion',
       source: 'map',
       'source-layer': 'building',
-      minzoom: 14,
+      minzoom: BUILDINGS_RISE_ZOOM,
       filter: standing,
-      layout: { visibility: 'none' },
       paint: {
-        'fill-extrusion-color': ['to-color', ['get', 'colour'], c.buildingTop],
-        'fill-extrusion-height': ['+', height, 0.5],
-        'fill-extrusion-base': height,
+        'fill-extrusion-color': tone(c.roofTones),
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], BUILDINGS_RISE_ZOOM, 0.5, BUILDINGS_FULL_ZOOM, ['+', height, 0.5]],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], BUILDINGS_RISE_ZOOM, 0, BUILDINGS_FULL_ZOOM, height],
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], BUILDINGS_RISE_ZOOM, 0, BUILDINGS_RISE_ZOOM + 0.6, 1],
+      },
+    },
+    {
+      id: 'landmark-models',
+      type: 'fill-extrusion',
+      source: 'landmark-models',
+      minzoom: 12.5,
+      paint: {
+        'fill-extrusion-color': ['get', 'color'],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 12.5, ['*', ['get', 'top'], 0.6], 14, ['get', 'top']],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 12.5, ['*', ['get', 'base'], 0.6], 14, ['get', 'base']],
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 12.5, 0, 13.2, 1],
+        'fill-extrusion-vertical-gradient': true,
+      },
+    },
+    {
+      id: 'trees',
+      type: 'fill-extrusion',
+      source: 'trees',
+      minzoom: TREES_MIN_ZOOM,
+      paint: {
+        'fill-extrusion-color': [
+          'match',
+          ['get', 'part'],
+          'trunk',
+          c.trunk,
+          'fir',
+          ['match', ['get', 'tone'], 0, c.firs[0], 1, c.firs[1], c.firs[2]],
+          ['match', ['get', 'tone'], 0, c.leaves[0], 1, c.leaves[1], c.leaves[2]],
+        ],
+        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], TREES_MIN_ZOOM, ['*', ['get', 'top'], 0.2], BUILDINGS_FULL_ZOOM, ['get', 'top']],
+        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], TREES_MIN_ZOOM, ['*', ['get', 'base'], 0.2], BUILDINGS_FULL_ZOOM, ['get', 'base']],
+        'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], TREES_MIN_ZOOM, 0, TREES_MIN_ZOOM + 0.5, 1],
+        'fill-extrusion-vertical-gradient': true,
       },
     },
     {
@@ -740,9 +793,9 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
         'symbol-sort-key': ['coalesce', ['get', 'rank'], 100],
       },
       paint: {
-        'icon-opacity': 0.85,
-        'text-color': poiMatch((category) => POI_CATEGORIES[category].color, c.label),
-        'text-opacity': 0.7,
+        'icon-opacity': 0.95,
+        'text-color': poiMatch((category) => mixHex(POI_CATEGORIES[category].color, c.label, dark ? 0.42 : 0.28), c.label),
+        'text-opacity': 0.9,
         'text-halo-color': c.halo,
         'text-halo-width': 1.2,
       },
@@ -768,9 +821,9 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
         'symbol-sort-key': ['coalesce', ['get', 'rank'], 100],
       },
       paint: {
-        'icon-opacity': 0.85,
-        'text-color': poiMatch((category) => POI_CATEGORIES[category].color, c.label),
-        'text-opacity': 0.7,
+        'icon-opacity': 0.95,
+        'text-color': poiMatch((category) => mixHex(POI_CATEGORIES[category].color, c.label, dark ? 0.42 : 0.28), c.label),
+        'text-opacity': 0.9,
         'text-halo-color': c.halo,
         'text-halo-width': 1.2,
       },
@@ -837,6 +890,8 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       map: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
       'extra-places': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       tracks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 },
+      trees: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 },
+      'landmark-models': { type: 'geojson', data: landmarkModelsGeoJson(), tolerance: 0 },
     },
     layers,
   };

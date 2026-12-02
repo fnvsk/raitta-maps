@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { allow, originOk } from './_limit.mjs';
 import { put } from '@vercel/blob';
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN?.trim().replace(/^["']|["']$/g, '');
@@ -53,9 +54,11 @@ async function telegram(method, body) {
 
 export default async function handler(req, res) {
   const origin = req.headers.origin;
-  if (!ORIGINS.has(origin)) return res.status(403).end();
-  res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Vary', 'Origin');
+  if (!originOk(req, ORIGINS)) return res.status(403).end();
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   if (req.method === 'OPTIONS') {
     res.setHeader('Access-Control-Allow-Methods', 'POST');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -86,6 +89,9 @@ export default async function handler(req, res) {
   const photos = (Array.isArray(body.photos) ? body.photos : []).slice(0, MAX_PHOTOS).map(photoOf);
   if (photos.some((photo) => !photo)) return res.status(400).json({ error: 'photo' });
   if (!hours && !description && !phone && !website && !photos.length) return res.status(400).json({ error: 'empty' });
+
+  const blocked = await allow(req, 'place', JSON.stringify([place, hours, description, phone, website, photos.length]));
+  if (blocked) return res.status(429).json({ error: blocked });
 
   const id = randomBytes(9).toString('base64url');
   const photoUrls = [];

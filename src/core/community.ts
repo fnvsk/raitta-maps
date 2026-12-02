@@ -36,6 +36,13 @@ export interface Contribution {
   company?: string;
 }
 
+export function webLink(value: string) {
+  const text = value.trim().replace(/\s+/g, '');
+  if (!text) return '';
+  if (/^[a-z][a-z\d+.-]*:/i.test(text)) return text;
+  return `https://${text.replace(/^\/+/, '')}`;
+}
+
 export const contributionKey = (place: string) => place.replaceAll('/', '-');
 
 export async function fetchCommunityInfo(place: string, signal?: AbortSignal): Promise<CommunityInfo | null> {

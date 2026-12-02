@@ -1,9 +1,8 @@
 import { Snowflake, TreePine } from 'lucide-react';
-import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSettings } from '@/state/settings';
-
-const FLAKES = 46;
+import { useUi } from '@/state/ui';
+import { useIsDesktop } from '@/theme';
 
 export function isFestiveSeason(now = new Date()) {
   const month = now.getMonth();
@@ -19,74 +18,22 @@ export function useFestive() {
 export function Snowfall() {
   const festive = useFestive();
   const snow = useSettings((state) => state.snow);
-  const on = festive && snow;
-  const canvas = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const node = canvas.current;
-    if (!on || !node || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const ctx = node.getContext('2d');
-    if (!ctx) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    let width = 0;
-    let height = 0;
-    const resize = () => {
-      width = node.clientWidth;
-      height = node.clientHeight;
-      node.width = width * ratio;
-      node.height = height * ratio;
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    };
-    resize();
-    const flakes = Array.from({ length: FLAKES }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      r: 0.8 + Math.random() * 2.2,
-      speed: 0.25 + Math.random() * 0.6,
-      drift: Math.random() * Math.PI * 2,
-    }));
-    let frame = 0;
-    let last = performance.now();
-    const draw = (now: number) => {
-      const dt = Math.min(48, now - last) / 16;
-      last = now;
-      ctx.clearRect(0, 0, width, height);
-      for (const flake of flakes) {
-        flake.y += flake.speed * dt;
-        flake.drift += 0.012 * dt;
-        flake.x += Math.sin(flake.drift) * 0.35 * dt;
-        if (flake.y > height + 4) {
-          flake.y = -4;
-          flake.x = Math.random() * width;
-        }
-        ctx.beginPath();
-        ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${0.35 + flake.r / 6})`;
-        ctx.fill();
-      }
-      frame = requestAnimationFrame(draw);
-    };
-    const start = () => {
-      if (!frame && !document.hidden) {
-        last = performance.now();
-        frame = requestAnimationFrame(draw);
-      }
-    };
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-    };
-    const visibility = () => (document.hidden ? stop() : start());
-    start();
-    window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      stop();
-      window.removeEventListener('resize', resize);
-      document.removeEventListener('visibilitychange', visibility);
-    };
-  }, [on]);
-  if (!on) return null;
-  return <canvas ref={canvas} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5] h-full w-full" />;
+  const covered = useUi((state) => state.snap === 'full');
+  const desktop = useIsDesktop();
+  if (!festive || !snow || (covered && !desktop)) return null;
+  return (
+    <div aria-hidden="true" className="snowfall pointer-events-none absolute inset-0 z-[5] overflow-hidden">
+      <span className="snow-sway snow-sway-far">
+        <span className="snow-layer snow-far" />
+      </span>
+      <span className="snow-sway snow-sway-mid">
+        <span className="snow-layer snow-mid" />
+      </span>
+      <span className="snow-sway snow-sway-near">
+        <span className="snow-layer snow-near" />
+      </span>
+    </div>
+  );
 }
 
 export function FestiveBanner() {

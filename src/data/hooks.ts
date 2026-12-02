@@ -419,10 +419,11 @@ export function useStudentEvents(region: string, cities: string[], campuses: Cam
   const fallback = combined.isError;
   const city = cities[0] ?? null;
   const community = useQuery({
-    queryKey: ['student-events', city],
-    queryFn: ({ signal }) => fetchCommunityEvents(city!, signal),
-    enabled: fallback && !!city,
-    staleTime: 5 * 60 * 1000,
+    queryKey: ['student-events', cities.join('|')],
+    queryFn: async ({ signal }) => (await Promise.all(cities.map((name) => fetchCommunityEvents(name, signal).catch(() => [])))).flat(),
+    enabled: cities.length > 0,
+    staleTime: 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
     retry: false,
   });
   const fromCity = useQuery({
@@ -434,10 +435,18 @@ export function useStudentEvents(region: string, cities: string[], campuses: Cam
   });
   const events = useMemo(() => {
     const now = Date.now();
-    const list = combined.data ?? [...(community.data ?? []), ...(fromCity.data ?? [])];
+    const own = community.data ?? [];
+    const ids = new Set(own.map((event) => event.id));
+    const keys = new Set(own.map(eventKey));
+    const base = combined.data ?? fromCity.data ?? [];
+    const list = [...own, ...base.filter((event) => !ids.has(event.id) && !keys.has(eventKey(event)))];
     return list.filter((event) => Date.parse(event.end ?? event.start) >= now - 3600 * 1000).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   }, [combined.data, community.data, fromCity.data]);
   return { events, loading: combined.isLoading || (fallback && (community.isLoading || fromCity.isLoading)) };
+}
+
+function eventKey(event: { title: string; start: string }) {
+  return `${event.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')}|${event.start.slice(0, 13)}`;
 }
 
 export function useCommunityInfo(place: string | null) {

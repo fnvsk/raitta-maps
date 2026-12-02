@@ -1,3 +1,4 @@
+import { MyPlacesList } from '@/components/MyPlaces';
 import { ChevronRight, Heart, Star } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +54,8 @@ export function FavoritesPage() {
 
   const savedStops = stopIds.flatMap((id) => stops.get(id) ?? []);
   const savedLines = lineIds.flatMap((id) => lines.get(id) ?? []);
-  const empty = !savedStops.length && !savedLines.length && !places.length;
+  const myPlaces = useSettings((s) => s.myPlaces);
+  const empty = !savedStops.length && !savedLines.length && !places.length && !myPlaces.length;
 
   return (
     <>
@@ -69,6 +71,7 @@ export function FavoritesPage() {
           <p className="mt-1 text-muted">{t('favorites.emptyHint')}</p>
         </div>
       )}
+      <MyPlacesList />
       {places.length > 0 && (
         <>
           <SectionTitle>{t('favorites.places')}</SectionTitle>

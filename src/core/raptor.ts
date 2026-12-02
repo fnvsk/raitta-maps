@@ -654,7 +654,7 @@ export function planJourneys(
   for (const [key, journey] of found) found.set(key, leaveLatest(network, starts, journey));
 
   const ranked = [...found.values()]
-    .filter((journey) => walk === null || journey.arriveAt < now + walk + SLOWER_THAN_WALK_S)
+    .filter((journey) => walk === null || journey.arriveAt - journey.leaveAt < walk + SLOWER_THAN_WALK_S)
     .sort((a, b) => score(a, preference) - score(b, preference));
   const quickest = ranked.length ? Math.min(...ranked.map((journey) => journey.arriveAt)) : 0;
   const cutoff = ranked.length ? (all ? quickest + ALL_EXTRA_S : ranked[0].arriveAt + MAX_EXTRA_S) : 0;

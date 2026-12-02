@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withRecent, type RecentPlace } from './recent';
+import { uniqueRecent, withRecent, type RecentPlace } from './recent';
 
 const place = (name: string): RecentPlace => ({ name, detail: '', lat: 61.5, lon: 23.8 });
 
@@ -15,6 +15,12 @@ describe('withRecent', () => {
 
   it('keeps two places with one name but different locations', () => {
     expect(withRecent([place('Keskustori')], { ...place('Keskustori'), lat: 60 })).toHaveLength(2);
+  });
+
+  it('treats the same place a few metres apart as one', () => {
+    const list = [place('IKEA Tampere'), { ...place('IKEA tampere'), lat: 61.5004 }];
+    expect(uniqueRecent(list)).toHaveLength(1);
+    expect(withRecent([place('IKEA Tampere')], { ...place('IKEA Tampere'), lon: 23.8008 })).toHaveLength(1);
   });
 
   it('forgets the oldest places beyond the limit', () => {

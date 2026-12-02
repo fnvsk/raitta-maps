@@ -1,7 +1,9 @@
 import { Heart, Map as MapIcon, Route, SignpostBig, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { installHorizontalScroll } from '@/components/horizontalScroll';
+import { MyPlaceEditor } from '@/components/MyPlaces';
 import { useForgetOldCities, useLines, usePrefetchTrains, useRegion, useStops, useVehicles } from '@/data/hooks';
 import { useRegionFollowsRider } from '@/map/location';
 import { MapView } from '@/map/MapView';
@@ -14,6 +16,7 @@ import { MapControls } from './MapControls';
 import { LocationAsk } from './LocationAsk';
 import { MapPressMenu } from './MapPressMenu';
 import { BottomSheet } from './Panel';
+import { useKeyboard } from './keyboard';
 import { useOnline, WhereTo } from './ui';
 
 const TAB_PATHS = ['/', '/stops', '/routes', '/favorites'];
@@ -133,11 +136,13 @@ export function Shell() {
   useRegionFollowsRider();
   useForgetOldCities();
   usePrefetchTrains();
+  useEffect(() => installHorizontalScroll(), []);
   const driving = useDrive((s) => s.drive !== null);
   const isTab = TAB_PATHS.includes(location.pathname) || MODE_PATHS.includes(location.pathname);
   const isHome = location.pathname === '/' || location.pathname === '/transport';
   
-  const withTabBar = isTab && !(snap === 'mini' && location.pathname === '/routes') && !driving;
+  const keyboard = useKeyboard();
+  const withTabBar = isTab && !(snap === 'mini' && location.pathname === '/routes') && !driving && !keyboard.open;
   const mapVisible = desktop || snap !== 'full';
 
   return (
@@ -145,6 +150,7 @@ export function Shell() {
       <MapView />
       <MapPressMenu />
       <LocationAsk />
+      <MyPlaceEditor />
       <CityLoading desktop={desktop} />
 
       {desktop ? (
@@ -194,7 +200,7 @@ export function Shell() {
               </div>
             </div>
           )}
-          <BottomSheet withTabBar={withTabBar} routeKey={location.pathname} driving={driving}>
+          <BottomSheet withTabBar={withTabBar} routeKey={location.pathname} driving={driving} keyboardInset={keyboard.inset}>
             <Outlet />
           </BottomSheet>
           {withTabBar && <TabBar />}

@@ -15,6 +15,8 @@ const PIN_ZOOM = 11.5;
 const LABEL_ZOOM = 12.5;
 
 const STOP_SIGN_ZOOM = 15.4;
+export const STOP_ICON_SIZE: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 13.5, 0.55, 15.5, 0.72, 17, 0.86];
+export const STOP_ICON_SIZE_STRONG: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 13.5, 0.66, 15.5, 0.86, 17, 1];
 
 export const SIGHT_ZOOMS = { calm: [10.5, 12.6, 14.2], busy: [12.8, 14.8, 16.2] };
 
@@ -31,65 +33,37 @@ const shade = (hex: string, amount: number) => {
   return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
 };
 
-function roundedSquare(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, radius: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + size, y, x + size, y + size, radius);
-  ctx.arcTo(x + size, y + size, x, y + size, radius);
-  ctx.arcTo(x, y + size, x, y, radius);
-  ctx.arcTo(x, y, x + size, y, radius);
-  ctx.closePath();
-}
-
 function poiIcon(color: string, glyph: string) {
   const size = 26;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size * ICON_RATIO;
   const ctx = canvas.getContext('2d')!;
   ctx.scale(ICON_RATIO, ICON_RATIO);
-  const box = 21;
-  const at = (size - box) / 2;
-  ctx.shadowColor = 'rgba(16, 24, 40, 0.32)';
-  ctx.shadowBlur = 3;
-  ctx.shadowOffsetY = 1;
-  roundedSquare(ctx, at, at, box, 7);
-  ctx.fillStyle = '#ffffff';
+  const radius = 9.5;
+  const middle = size / 2;
+  ctx.shadowColor = 'rgba(16, 24, 40, 0.22)';
+  ctx.shadowBlur = 2.5;
+  ctx.shadowOffsetY = 0.8;
+  ctx.beginPath();
+  ctx.arc(middle, middle, radius + 1.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.fill();
   ctx.shadowColor = 'transparent';
-  roundedSquare(ctx, at + 1.6, at + 1.6, box - 3.2, 5.6);
-  const fill = ctx.createLinearGradient(0, at, 0, at + box);
-  fill.addColorStop(0, shade(color, 0.18));
-  fill.addColorStop(1, shade(color, -0.12));
+  ctx.beginPath();
+  ctx.arc(middle, middle, radius, 0, Math.PI * 2);
+  const fill = ctx.createLinearGradient(0, middle - radius, 0, middle + radius);
+  fill.addColorStop(0, shade(color, 0.1));
+  fill.addColorStop(1, shade(color, -0.06));
   ctx.fillStyle = fill;
   ctx.fill();
-  const glyphSize = 13;
+  const glyphSize = 11.5;
   ctx.translate((size - glyphSize) / 2, (size - glyphSize) / 2);
   ctx.scale(glyphSize / 24, glyphSize / 24);
   ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 2.3;
+  ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.stroke(new Path2D(glyph));
-  return ctx.getImageData(0, 0, canvas.width, canvas.height);
-}
-
-function facadeTexture(wall: string, glass: string, lit: string | null) {
-  const size = 32;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size * ICON_RATIO;
-  const ctx = canvas.getContext('2d')!;
-  ctx.scale(ICON_RATIO, ICON_RATIO);
-  ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
-  ctx.fillRect(0, 13, size, 1);
-  ctx.fillRect(0, 29, size, 1);
-  for (let row = 0; row < 2; row++) {
-    for (let column = 0; column < 2; column++) {
-      ctx.fillStyle = lit && (row + column * 3) % 4 === 1 ? lit : glass;
-      ctx.fillRect(4 + column * 16, 3 + row * 16, 8, 9);
-    }
-  }
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
@@ -98,16 +72,7 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
     map.addImage(poiIconId(category, glyph), poiIcon(POI_CATEGORIES[category].color, POI_GLYPH_PATHS[glyph]), { pixelRatio: ICON_RATIO });
   }
 
-  const lit = dark ? '#F6C667' : null;
-  const facades = dark
-    ? { plaster: '#4A5468', brick: '#5B3F3C', stone: '#3D4658', glass: '#22344F' }
-    : { plaster: '#F0E7D5', brick: '#C08A6B', stone: '#D5D7D6', glass: '#A9C4DC' };
-  for (const [name, wall] of Object.entries(facades)) {
-    const glass = dark ? '#141C2B' : name === 'glass' ? '#7FA5C7' : '#5C7087';
-    map.addImage(`facade-${name}`, facadeTexture(wall, glass, lit), { pixelRatio: ICON_RATIO });
-  }
-
-  for (const id of ['campuses', 'stops', 'route', 'route-stops', 'vehicles', 'fuel', 'chargers', 'car-routes', 'road-lines', 'road-signs', 'walk-path', 'landmarks', 'favorite-places', 'driver-reports', 'search-pins', 'area-outline', 'car-stops', 'airports', 'place']) {
+  for (const id of ['campuses', 'stops', 'route', 'route-stops', 'vehicles', 'fuel', 'chargers', 'car-routes', 'road-lines', 'road-signs', 'walk-path', 'landmarks', 'favorite-places', 'driver-reports', 'search-pins', 'area-outline', 'car-stops', 'airports', 'place', 'my-places']) {
     map.addSource(id, { type: 'geojson', data: EMPTY });
   }
 
@@ -121,7 +86,7 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
     minzoom: 13.5,
     layout: {
       'icon-image': ['step', ['zoom'], ['case', ['==', ['get', 'rank'], 1], 'stop-mini|bus', ['get', 'icon']], STOP_SIGN_ZOOM, ['get', 'icon']],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], 13.5, 0.62, 15.5, 0.88, 17, 1.05],
+      'icon-size': STOP_ICON_SIZE,
 
       'icon-allow-overlap': true,
       'symbol-sort-key': ['get', 'rank'],
@@ -134,16 +99,17 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
     minzoom: 15,
     layout: {
       'text-field': ['get', 'name'],
-      'text-font': ['Noto Sans Bold'],
-      'text-size': 12,
-      'text-offset': [0, 1.35],
+      'text-font': ['Noto Sans Regular'],
+      'text-size': 11,
+      'text-offset': [0, 1.05],
       'text-anchor': 'top',
       'text-optional': true,
     },
     paint: {
-      'text-color': dark ? '#F2F5FA' : '#171923',
-      'text-halo-color': dark ? '#101827' : '#FFFFFF',
-      'text-halo-width': 1.4,
+      'text-color': dark ? '#E7E8EB' : '#2F3239',
+      'text-halo-color': dark ? '#17191E' : '#F7F6F3',
+      'text-halo-width': 1.3,
+      'text-opacity': 0.88,
     },
   });
   map.addLayer({
@@ -309,6 +275,33 @@ export function addAppLayers(map: MapLibre, dark: boolean) {
       'text-color': dark ? '#FDA4AF' : '#BE123C',
       'text-halo-color': dark ? '#101827' : '#FFFFFF',
       'text-halo-width': 1.4,
+    },
+  });
+
+  map.addLayer({
+    id: 'my-places',
+    type: 'symbol',
+    source: 'my-places',
+    minzoom: 8,
+    layout: {
+      'icon-image': ['get', 'icon'],
+      'icon-anchor': 'bottom',
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.4, 13, 0.5, 16, 0.6, 18, 0.68],
+      'symbol-sort-key': -10,
+      'text-field': ['step', ['zoom'], '', 12, ['get', 'name']],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 11,
+      'text-anchor': 'top',
+      'text-offset': [0, 0.15],
+      'text-max-width': 9,
+      'text-optional': true,
+    },
+    paint: {
+      'text-color': ['get', 'color'],
+      'text-halo-color': dark ? '#17191E' : '#FFFFFF',
+      'text-halo-width': 1.6,
     },
   });
 

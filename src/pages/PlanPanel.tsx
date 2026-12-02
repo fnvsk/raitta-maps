@@ -1,6 +1,7 @@
 import {
   ArrowDownUp,
   ArrowRight,
+  Building,
   Building2,
   ChevronUp,
   Clock,
@@ -17,6 +18,7 @@ import {
   Route,
   RotateCw,
   School,
+  Signpost,
   ShoppingBasket,
   TrainFront,
   Utensils,
@@ -24,7 +26,7 @@ import {
   type LucideIcon,
   Search,
 } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -32,7 +34,9 @@ import { Card, LineBadge, LineChips, Message, MODE_BADGE, ModeDisc, ModeIcon, Ro
 import type { PlaceKind, Place as PlaceResult } from '@/core/geocode';
 import { brandOf, matchBrand, type Brand } from '@/core/brands';
 import { matchAirports } from '@/core/airports';
-import { matchCategory } from '@/core/categories';
+import { matchCategory, suggestCategories } from '@/core/categories';
+import { uniqueRecent } from '@/core/recent';
+import { GlyphIcon, poiOfClass, SuggestRow, suggestTile, useDistanceText } from '@/components/Suggest';
 import { distanceM } from '@/core/geo';
 import type { Bounds } from '@/core/live';
 import {
@@ -179,8 +183,8 @@ function areaOfSearch(): SearchArea | null {
   return { lat: rider.lat, lon: rider.lon, radiusKm: Math.max(3, view?.radiusKm ?? 3) };
 }
 
-function BrandTile({ brand, large }: { brand: Brand; large?: boolean }) {
-  const size = large ? 'size-12 rounded-[15px]' : 'size-10 rounded-[13px]';
+function BrandTile({ brand, large, small }: { brand: Brand; large?: boolean; small?: boolean }) {
+  const size = large ? 'size-12 rounded-[15px]' : small ? 'size-9 rounded-[11px]' : 'size-10 rounded-[13px]';
   return brand.icon ? (
     <span className={`grid shrink-0 place-items-center bg-white p-1.5 shadow-[0_1px_3px_rgba(16,24,40,0.18)] ${size}`}>
       <img src={dataUrl(`brands/${brand.id}.webp`)} alt="" loading="lazy" decoding="async" className="max-h-full max-w-full object-contain" />
@@ -192,39 +196,41 @@ function BrandTile({ brand, large }: { brand: Brand; large?: boolean }) {
   );
 }
 
-function NearbyRow({ place, meters, nearest, onClick }: { place: PlaceResult; meters: number; nearest: boolean; onClick: () => void }) {
-  const { t, i18n } = useTranslation();
+function NearbyRow({ place, meters, nearest, fallbackClass, onClick }: { place: PlaceResult; meters: number; nearest: boolean; fallbackClass?: string; onClick: () => void }) {
+  const { t } = useTranslation();
+  const distance = useDistanceText();
   const chain = brandOf(place.name);
+  const poi = poiOfClass(place.cls) ?? poiOfClass(fallbackClass);
   const { icon: Icon, tone } = PLACE_TILES[place.kind];
-  const km = meters >= 1000;
-  const value = km ? new Intl.NumberFormat(i18n.language, { maximumFractionDigits: meters < 10_000 ? 1 : 0 }).format(meters / 1000) : String(Math.round(meters / 10) * 10);
   return (
-    <button type="button" onClick={onClick} className="press group flex w-full items-center gap-3 rounded-[18px] px-2 py-2 text-left active:bg-primary-soft">
-      {chain ? (
-        <BrandTile brand={chain} large />
-      ) : (
-        <span className={`grid size-12 shrink-0 place-items-center rounded-[15px] ${tone}`}>
-          <Icon className="size-5.5" />
-        </span>
-      )}
+    <button type="button" onClick={onClick} className="press flex w-full items-start gap-3.5 rounded-[14px] px-2 py-2.5 text-left active:bg-primary-soft">
+      <span className="pt-0.5">
+        {chain ? (
+          <BrandTile brand={chain} small />
+        ) : poi ? (
+          <span className={`${suggestTile} text-white`} style={{ background: poi.color }}>
+            <GlyphIcon glyph={poi.glyph} className="size-[18px]" />
+          </span>
+        ) : (
+          <span className={`${suggestTile} ${tone}`}>
+            <Icon className="size-[18px]" />
+          </span>
+        )}
+      </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="truncate text-[15.5px] font-semibold">{place.name}</span>
-          {nearest && <span className="shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-bold text-primary">{t('search.nearest')}</span>}
+        <span className="flex items-baseline gap-2">
+          <span className="min-w-0 truncate text-[16px] leading-snug font-semibold">{place.name}</span>
+          {nearest && <span className="shrink-0 self-center rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-bold text-primary">{t('search.nearest')}</span>}
+          <span className="flex-1" />
+          {meters > 0 && <span className="tabular shrink-0 text-[13.5px] text-muted">{distance(meters)}</span>}
         </span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted">{place.detail || t(`place.${place.kind}`)}</span>
+        <span className="mt-0.5 block truncate text-[13.5px] leading-snug text-muted">{place.detail || t(`place.${place.kind}`)}</span>
         {place.cashIn !== undefined && (
           <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11.5px] font-semibold ${place.cashIn ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-raised text-muted'}`}>
             {t(place.cashIn ? 'search.atmIn' : place.cashIn === false ? 'search.atmOut' : 'search.atmCash')}
           </span>
         )}
       </span>
-      {meters > 0 && (
-        <span className="tabular shrink-0 text-right leading-none">
-          <span className="block text-[17px] font-bold">{value}</span>
-          <span className="mt-0.5 block text-[11px] font-semibold text-muted">{km ? t('search.km') : t('search.m')}</span>
-        </span>
-      )}
     </button>
   );
 }
@@ -249,29 +255,6 @@ function placeKey(place: Place | null) {
   return place.kind === 'stop' ? place.stop.id : `${place.point.lat},${place.point.lon}`;
 }
 
-function ResultRow({
-  tile,
-  title,
-  detail,
-  onClick,
-}: {
-  tile: ReactNode;
-  title: string;
-  detail: ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button type="button" onClick={onClick} className="press group flex w-full items-center gap-3 rounded-[16px] px-2 py-2 text-left active:bg-primary-soft">
-      {tile}
-      <span className="min-w-0 flex-1 border-b border-hairline pb-2 group-last:border-b-0 group-last:pb-0">
-        <span className="block truncate text-[15px] font-semibold">{title}</span>
-        <span className="mt-0.5 block truncate text-[13px] text-muted">{detail}</span>
-      </span>
-    </button>
-  );
-}
-
-const tileClass = 'grid size-10 shrink-0 place-items-center rounded-full text-white';
 const MAX_LINE_RESULTS = 4;
 
 const MAX_LINE_QUERY = 6;
@@ -413,7 +396,10 @@ function PlaceField({
   const recent = useSettings((s) => s.recentPlaces);
   const rememberPlace = useSettings((s) => s.rememberPlace);
   const forgetPlaces = useSettings((s) => s.forgetPlaces);
-  const shownRecent = query.trim() ? [] : recent.slice(0, MAX_SHOWN_RECENT);
+  const shownRecent = useMemo(() => (query.trim() ? [] : uniqueRecent(recent).slice(0, MAX_SHOWN_RECENT)), [query, recent]);
+  const reference = useReferencePoint();
+  const awayFrom = (point: LatLon) => (reference.isRider ? distanceM(reference.point, point) : null);
+  const categoryHints = useMemo(() => (place || kindSearch ? [] : suggestCategories(query)), [place, kindSearch, query]);
 
   const showOnMap = () => {
     input.current?.blur();
@@ -532,14 +518,15 @@ function PlaceField({
               place={result}
               meters={area ? distanceM(area, result) : 0}
               nearest={index === 0}
+              fallbackClass={category?.tags[0]}
               onClick={() => choose({ kind: 'point', name: result.name, point: result }, result.detail || t(`place.${result.kind}`))}
             />
           ))}
           {allowLocation && (
-            <ResultRow
+            <SuggestRow
               tile={
-                <span className={`${tileClass} bg-primary-soft text-primary`}>
-                  <LocateFixed className="size-5" />
+                <span className={`${suggestTile} bg-primary text-white`}>
+                  <LocateFixed className="size-[18px]" />
                 </span>
               }
               title={t('plan.myLocation')}
@@ -559,80 +546,112 @@ function PlaceField({
             </div>
           )}
           {shownRecent.map((recentPlace) => (
-            <ResultRow
+            <SuggestRow
               key={`${recentPlace.name}-${recentPlace.lat}-${recentPlace.lon}`}
               tile={
-                <span className={`${tileClass} bg-slate-500/15 text-slate-500`}>
-                  <History className="size-5" />
+                <span className={`${suggestTile} bg-raised text-(--muted-icon)`}>
+                  <History className="size-[18px]" />
                 </span>
               }
               title={recentPlace.name}
               detail={recentPlace.detail}
+              meters={awayFrom(recentPlace)}
               onClick={() => choose({ kind: 'point', name: recentPlace.name, point: recentPlace }, recentPlace.detail)}
             />
           ))}
           {lineResults.map((line) => (
-            <ResultRow
+            <SuggestRow
               key={`line-${line.id}`}
               tile={
-                <span className={`${tileClass} ${MODE_BADGE[line.mode]} tabular px-0.5 font-bold ${line.id.length > 3 ? 'text-[12px]' : 'text-[16px]'}`}>
+                <span className={`${suggestTile} ${MODE_BADGE[line.mode]} tabular px-0.5 font-bold text-white ${line.id.length > 3 ? 'text-[11px]' : 'text-[14px]'}`}>
                   <span className="max-w-full truncate">{line.id}</span>
                 </span>
               }
               title={line.name || line.id}
+              query={query}
               detail={t(`search.lineHint.${line.mode}`)}
               onClick={() => navigate(`/routes/${encodeURIComponent(line.id)}?nearest=1`)}
             />
           ))}
           {!kindSearch &&
             airportHits.map((result) => (
-              <ResultRow
+              <SuggestRow
                 key={result.id}
                 tile={
-                  <span className={`${tileClass} ${PLACE_TILES.airport.tone}`}>
-                    <Plane className="size-5" />
+                  <span className={`${suggestTile} bg-sky-600 text-white`}>
+                    <Plane className="size-[18px]" />
                   </span>
                 }
                 title={result.name}
+                query={query}
                 detail={result.detail}
+                meters={awayFrom(result)}
                 onClick={() => choose({ kind: 'point', name: result.name, point: result }, result.detail)}
               />
             ))}
-          {results.length > 0 && <p className="px-2 pt-2 pb-1 text-[12px] font-bold tracking-wide text-muted uppercase">{t('search.stops')}</p>}
           {results.map((stop) => {
             const mode = primaryMode(stop, (line) => lines.get(line)?.mode);
             return (
-              <ResultRow
+              <SuggestRow
                 key={stop.id}
                 tile={
-                  <span className={`${tileClass} ${MODE_BADGE[mode]}`}>
+                  <span className={`${suggestTile} ${MODE_BADGE[mode]} text-white`}>
                     <ModeIcon mode={mode} />
                   </span>
                 }
                 title={stop.name}
+                query={query}
                 detail={<LineChips lines={stop.lines} max={5} />}
+                meters={awayFrom(stop)}
                 onClick={() => choose({ kind: 'stop', stop }, stop.city)}
               />
             );
           })}
-          {!brand && !!places?.length && <p className="px-2 pt-2 pb-1 text-[12px] font-bold tracking-wide text-muted uppercase">{t('search.places')}</p>}
-          {!brand && places?.map((result) => {
-            const { icon: Icon, tone } = PLACE_TILES[result.kind];
+          {!brand &&
+            places?.map((result) => {
+              const chain = brandOf(result.name);
+              const poi = poiOfClass(result.cls);
+              const plain = result.kind === 'street' || result.kind === 'address';
+              const Icon = result.kind === 'street' ? Signpost : result.kind === 'address' ? Building : PLACE_TILES[result.kind].icon;
+              const kindLabel = poi && !plain ? t(`spot.category.${poi.category}`) : '';
+              const detail = [kindLabel, result.detail].filter(Boolean).join(' · ') || t(`place.${result.kind}`);
+              return (
+                <SuggestRow
+                  key={result.id}
+                  tile={
+                    chain ? (
+                      <BrandTile brand={chain} small />
+                    ) : poi && !plain ? (
+                      <span className={`${suggestTile} text-white`} style={{ background: poi.color }}>
+                        <GlyphIcon glyph={poi.glyph} className="size-[18px]" />
+                      </span>
+                    ) : (
+                      <span className={`${suggestTile} ${plain ? 'bg-slate-500' : 'bg-sky-600'} text-white`}>
+                        <Icon className="size-[18px]" />
+                      </span>
+                    )
+                  }
+                  title={result.name}
+                  query={query}
+                  detail={detail}
+                  meters={awayFrom(result)}
+                  onClick={() => choose({ kind: 'point', name: result.name, point: result }, result.detail || t(`place.${result.kind}`))}
+                />
+              );
+            })}
+          {categoryHints.map(({ category, word }) => {
+            const poi = poiOfClass(category.tags[0]);
             return (
-              <ResultRow
-                key={result.id}
+              <SuggestRow
+                key={`cat-${category.id}`}
                 tile={
-                  brandOf(result.name) ? (
-                    <BrandTile brand={brandOf(result.name)!} />
-                  ) : (
-                    <span className={`${tileClass} ${tone}`}>
-                      <Icon className="size-5" />
-                    </span>
-                  )
+                  <span className={`${suggestTile} text-white`} style={{ background: poi?.color ?? '#64748B' }}>
+                    {poi ? <GlyphIcon glyph={poi.glyph} className="size-[18px]" /> : <Search className="size-[18px]" />}
+                  </span>
                 }
-                title={result.name}
-                detail={result.detail || t(`place.${result.kind}`)}
-                onClick={() => choose({ kind: 'point', name: result.name, point: result }, result.detail || t(`place.${result.kind}`))}
+                title={word}
+                detail={t('search.categoryHint')}
+                onClick={() => setQuery(word)}
               />
             );
           })}

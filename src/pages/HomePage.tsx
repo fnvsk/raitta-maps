@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { FestiveBanner } from '@/components/Festive';
+import { MyPlaces } from '@/components/MyPlaces';
 import { useSheetSnap } from '@/components/Panel';
 import { Card, Divided, SupportButton, useModes, WhereTo } from '@/components/ui';
 import { useRegion } from '@/data/hooks';
@@ -128,6 +129,7 @@ export function HomePage() {
       </div>
 
       <div className={`transition-opacity duration-300 ${snap === 'mini' ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
+      <MyPlaces />
       <FestiveBanner />
       <ModeCards />
 

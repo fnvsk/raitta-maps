@@ -1,7 +1,7 @@
 import { BadgeCheck, Camera, Check, ChevronLeft, Clock, Globe, Loader2, Mail, Phone, Text, X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DAYS, openingHoursOf, sendContribution, shrinkPhoto, type Day, type DayHours } from '@/core/community';
+import { DAYS, openingHoursOf, sendContribution, shrinkPhoto, webLink, type Day, type DayHours } from '@/core/community';
 
 const MAX_PHOTOS = 3;
 const MAX_DESCRIPTION = 1500;
@@ -75,7 +75,7 @@ export function PlaceInfoForm({ place, name, lat, lon, onClose }: { place: strin
         hours,
         description: description.trim() || undefined,
         phone: phone.trim() || undefined,
-        website: website.trim() || undefined,
+        website: webLink(website) || undefined,
         email: email.trim() || undefined,
         owner,
         photos,
@@ -164,7 +164,7 @@ export function PlaceInfoForm({ place, name, lat, lon, onClose }: { place: strin
           <input type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t('contribute.phone')} className={bare} />
         </Row>
         <Row icon={<Globe className="size-5" />}>
-          <input type="url" inputMode="url" autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder={t('contribute.website')} className={bare} />
+          <input type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} onBlur={() => setWebsite(webLink(website))} placeholder={t('contribute.website')} className={bare} />
         </Row>
       </Group>
 
@@ -200,7 +200,7 @@ export function PlaceInfoForm({ place, name, lat, lon, onClose }: { place: strin
 
       <Group>
         <Row icon={<Mail className="size-5" />}>
-          <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('contribute.email')} className={bare} />
+          <input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('contribute.email')} className={bare} />
         </Row>
         <Row icon={<BadgeCheck className="size-5" />}>
           <div className="flex items-center justify-between gap-3">
