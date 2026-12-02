@@ -1,3 +1,4 @@
+import { HIDDEN_BUILDINGS } from './hiddenBuildings';
 import { LANDMARK_POINTS, landmarkModelsGeoJson } from './landmarkModels';
 import type { PoiGlyph } from './poiGlyphs';
 import { TREES_MIN_ZOOM } from './trees';
@@ -493,7 +494,7 @@ const roadClass = (cases: Record<string, number>, fallback: number): ExpressionS
   return expression as ExpressionSpecification;
 };
 
-const MODEL_CLEARANCE_M = 30;
+const MODEL_CLEARANCE_M = 40;
 
 const ROADS = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service', 'track', 'path'];
 
@@ -510,6 +511,11 @@ const roadWidth = (scale: number, extra = 0): ExpressionSpecification => [
   20,
   roadClass({ motorway: 44 * scale + extra, trunk: 40 * scale + extra, primary: 36 * scale + extra, secondary: 30 * scale + extra, tertiary: 28 * scale + extra, minor: 22 * scale + extra, service: 12 * scale + extra }, 4 * scale + extra),
 ];
+
+export const treePalette = (dark: boolean) => {
+  const c = dark ? DARK : LIGHT;
+  return { leaves: c.leaves, firs: c.firs, trunk: c.trunk };
+};
 
 export function buildStyle(dark: boolean, language: string): StyleSpecification {
   const c = dark ? DARK : LIGHT;
@@ -530,6 +536,7 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
     'all',
     ['!=', ['get', 'hide_3d'], true],
     ['>', ['distance', { type: 'MultiPoint', coordinates: LANDMARK_POINTS }], MODEL_CLEARANCE_M],
+    ...(HIDDEN_BUILDINGS.length ? [['match', ['id'], HIDDEN_BUILDINGS, false, true]] : []),
   ] as unknown as ExpressionSpecification;
 
 
@@ -724,14 +731,14 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       source: 'trees',
       minzoom: TREES_MIN_ZOOM,
       paint: {
-        'fill-extrusion-color': [
+        'fill-extrusion-pattern': [
           'match',
           ['get', 'part'],
           'trunk',
-          c.trunk,
+          'tree-bark',
           'fir',
-          ['match', ['get', 'tone'], 0, c.firs[0], 1, c.firs[1], c.firs[2]],
-          ['match', ['get', 'tone'], 0, c.leaves[0], 1, c.leaves[1], c.leaves[2]],
+          ['concat', 'tree-fir-', ['to-string', ['get', 'tone']]],
+          ['concat', 'tree-leaf-', ['to-string', ['get', 'tone']]],
         ],
         'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], TREES_MIN_ZOOM, ['*', ['get', 'top'], 0.2], BUILDINGS_FULL_ZOOM, ['get', 'top']],
         'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], TREES_MIN_ZOOM, ['*', ['get', 'base'], 0.2], BUILDINGS_FULL_ZOOM, ['get', 'base']],
@@ -890,8 +897,8 @@ export function buildStyle(dark: boolean, language: string): StyleSpecification 
       map: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
       'extra-places': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       tracks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.2 },
-      trees: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0 },
-      'landmark-models': { type: 'geojson', data: landmarkModelsGeoJson(), tolerance: 0 },
+      trees: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0, maxzoom: 16, buffer: 24 },
+      'landmark-models': { type: 'geojson', data: landmarkModelsGeoJson(), tolerance: 0, maxzoom: 16, buffer: 32 },
     },
     layers,
   };

@@ -110,6 +110,14 @@ export default defineConfig(({ mode }) => {
             },
           },
           {
+            urlPattern: ({ url }) => url.pathname.startsWith(`${base}models/`),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'raita-models',
+              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 24 * 3600 },
+            },
+          },
+          {
             urlPattern: ({ url }) => url.hostname === 'upload.wikimedia.org' || (url.hostname === 'commons.wikimedia.org' && url.pathname.startsWith('/wiki/Special:FilePath')),
             handler: 'CacheFirst',
             options: {

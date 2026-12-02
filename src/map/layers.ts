@@ -1,6 +1,6 @@
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Map as MapLibre, SymbolLayerSpecification } from 'maplibre-gl';
 import type { Mode } from '@/core/types';
-import { POI_CATEGORIES, POI_ICONS, poiIconId } from './style';
+import { POI_CATEGORIES, POI_ICONS, poiIconId, treePalette } from './style';
 import { POI_GLYPH_PATHS } from './poiGlyphs';
 
 export const MODE_COLORS: Record<Mode, string> = {
@@ -67,7 +67,59 @@ function poiIcon(color: string, glyph: string) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+function seeded(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+    return state / 4_294_967_296;
+  };
+}
+
+function foliage(color: string, seed: number, blobs: number, dark: boolean) {
+  const size = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size * ICON_RATIO;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(ICON_RATIO, ICON_RATIO);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, size, size);
+  const random = seeded(seed);
+  for (let i = 0; i < blobs; i++) {
+    const x = random() * size;
+    const y = random() * size;
+    const r = 1.2 + random() * 3.2;
+    const light = random() > 0.45;
+    ctx.globalAlpha = 0.35 + random() * 0.4;
+    ctx.fillStyle = shade(color, light ? (dark ? 0.16 : 0.22) : -0.2);
+    for (const [dx, dy] of [[0, 0], [-size, 0], [size, 0], [0, -size], [0, size]]) {
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+function bark(color: string) {
+  const size = 16;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size * ICON_RATIO;
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(ICON_RATIO, ICON_RATIO);
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = shade(color, -0.25);
+  for (let x = 1; x < size; x += 4) ctx.fillRect(x, 0, 1.2, size);
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
 export function addAppLayers(map: MapLibre, dark: boolean) {
+  const trees = treePalette(dark);
+  trees.leaves.forEach((color, tone) => map.addImage(`tree-leaf-${tone}`, foliage(color, 11 + tone * 7, 90, dark), { pixelRatio: ICON_RATIO }));
+  trees.firs.forEach((color, tone) => map.addImage(`tree-fir-${tone}`, foliage(color, 101 + tone * 7, 120, dark), { pixelRatio: ICON_RATIO }));
+  map.addImage('tree-bark', bark(trees.trunk), { pixelRatio: ICON_RATIO });
+
   for (const { category, glyph } of POI_ICONS) {
     map.addImage(poiIconId(category, glyph), poiIcon(POI_CATEGORIES[category].color, POI_GLYPH_PATHS[glyph]), { pixelRatio: ICON_RATIO });
   }

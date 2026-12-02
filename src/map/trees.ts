@@ -1,5 +1,3 @@
-import type { Feature, FeatureCollection, Polygon } from 'geojson';
-
 export type TreeKind = 'wood' | 'park' | 'grass';
 
 export interface TreeArea {
@@ -14,8 +12,18 @@ export interface TreeView {
   north: number;
 }
 
+export interface CityCircle {
+  lat: number;
+  lon: number;
+  radiusM: number;
+}
+
 export const TREES_MIN_ZOOM = 15;
-export const TREES_MAX = 2600;
+export const TREES_MAX = 3200;
+export const TREE_AREA_PAD = 0.35;
+export const TREE_AREA_STEP = 0.002;
+export const TREE_REPLANT_ZOOM = 0.7;
+export const TREE_TONES = 3;
 
 const METRE = 111_320;
 const GRID_LAT = 61;
@@ -24,8 +32,22 @@ const URBAN_SKIP: Record<TreeKind, number> = { wood: 0.05, park: 0.1, grass: 0.3
 const RURAL_SPACING: Record<TreeKind, number> = { wood: 26, park: 12, grass: 60 };
 const RURAL_SKIP: Record<TreeKind, number> = { wood: 0.55, park: 0.2, grass: 1 };
 const CONIFER: Record<TreeKind, number> = { wood: 0.55, park: 0.2, grass: 0.15 };
-export const URBAN_BUILDINGS = 120;
-const SIDES = 7;
+const BLOCK_CELL = 0.0008;
+
+export const TREE_FREE_LANDUSE = ['stadium', 'pitch', 'track', 'playground', 'railway', 'parking', 'bus_station', 'garages'];
+
+export function cityCircles(regions: { center: { lat: number; lon: number }; stops: number }[]): CityCircle[] {
+  return regions.map(({ center, stops }) => ({ lat: center.lat, lon: center.lon, radiusM: Math.min(12_000, Math.max(3_000, 2_500 + Math.sqrt(stops) * 83)) }));
+}
+
+function inCity(lon: number, lat: number, cities: CityCircle[]) {
+  const lonMetre = METRE * Math.cos((lat * Math.PI) / 180);
+  return cities.some((city) => {
+    const dx = (lon - city.lon) * lonMetre;
+    const dy = (lat - city.lat) * METRE;
+    return dx * dx + dy * dy < city.radiusM * city.radiusM;
+  });
+}
 
 function hash(a: number, b: number, salt: number) {
   let h = (a * 374_761_393 + b * 668_265_263 + salt * 2_147_483_647) | 0;
@@ -60,20 +82,6 @@ function bounds(rings: [number, number][][]) {
   return { west, south, east, north };
 }
 
-function disc(lon: number, lat: number, radius: number, turn: number): [number, number][] {
-  const metreLon = 1 / (METRE * Math.cos((lat * Math.PI) / 180));
-  const ring: [number, number][] = [];
-  for (let i = 0; i <= SIDES; i++) {
-    const angle = turn + (i / SIDES) * Math.PI * 2;
-    ring.push([lon + Math.cos(angle) * radius * metreLon, lat + (Math.sin(angle) * radius) / METRE]);
-  }
-  return ring;
-}
-
-const BLOCK_CELL = 0.0008;
-
-export const TREE_FREE_LANDUSE = ['stadium', 'pitch', 'track', 'playground', 'railway', 'parking', 'bus_station', 'garages'];
-
 function blockerIndex(blockers: [number, number][][][]) {
   const index = new Map<string, number[]>();
   blockers.forEach((rings, i) => {
@@ -94,10 +102,8 @@ function blockerIndex(blockers: [number, number][][][]) {
   };
 }
 
-export function plantTrees(areas: TreeArea[], view: TreeView, urban: boolean, blockers: [number, number][][][] = [], max = TREES_MAX): FeatureCollection<Polygon> {
+export function plantTrees(areas: TreeArea[], view: TreeView, cities: CityCircle[], blockers: [number, number][][][] = [], max = TREES_MAX): TreeInstances {
   const blocked = blockerIndex(blockers);
-  const SPACING = urban ? URBAN_SPACING : RURAL_SPACING;
-  const SKIP = urban ? URBAN_SKIP : RURAL_SKIP;
   const lonMetre = METRE * Math.cos((GRID_LAT * Math.PI) / 180);
   const centerLon = (view.west + view.east) / 2;
   const centerLat = (view.south + view.north) / 2;
@@ -110,51 +116,48 @@ export function plantTrees(areas: TreeArea[], view: TreeView, urban: boolean, bl
     const south = Math.max(box.south, view.south);
     const north = Math.min(box.north, view.north);
     if (west >= east || south >= north) continue;
-    const spacing = SPACING[area.kind];
     const salt = area.kind === 'wood' ? 1 : area.kind === 'park' ? 2 : 3;
-    const firstX = Math.floor((west * lonMetre) / spacing);
-    const lastX = Math.ceil((east * lonMetre) / spacing);
-    const firstY = Math.floor((south * METRE) / spacing);
-    const lastY = Math.ceil((north * METRE) / spacing);
-    if ((lastX - firstX) * (lastY - firstY) > 40_000) continue;
-    for (let gx = firstX; gx <= lastX; gx++) {
-      for (let gy = firstY; gy <= lastY; gy++) {
-        const key = `${salt}:${gx}:${gy}`;
-        if (seen.has(key)) continue;
-        if (SKIP[area.kind] >= 1 || hash(gx, gy, salt) < SKIP[area.kind]) continue;
-        const lon = ((gx + 0.15 + hash(gx, gy, salt + 7) * 0.7) * spacing) / lonMetre;
-        const lat = ((gy + 0.15 + hash(gx, gy, salt + 13) * 0.7) * spacing) / METRE;
-        if (lon < view.west || lon > view.east || lat < view.south || lat > view.north) continue;
-        if (!inside(lon, lat, area.rings) || blocked(lon, lat)) continue;
-        seen.add(key);
-        const dx = (lon - centerLon) * lonMetre;
-        const dy = (lat - centerLat) * METRE;
-        spots.push({ lon, lat, kind: area.kind, seed: hash(gx, gy, salt + 29), distance: dx * dx + dy * dy });
+    for (const urban of [true, false]) {
+      const spacing = (urban ? URBAN_SPACING : RURAL_SPACING)[area.kind];
+      const skip = (urban ? URBAN_SKIP : RURAL_SKIP)[area.kind];
+      if (skip >= 1) continue;
+      const firstX = Math.floor((west * lonMetre) / spacing);
+      const lastX = Math.ceil((east * lonMetre) / spacing);
+      const firstY = Math.floor((south * METRE) / spacing);
+      const lastY = Math.ceil((north * METRE) / spacing);
+      if ((lastX - firstX) * (lastY - firstY) > 40_000) continue;
+      for (let gx = firstX; gx <= lastX; gx++) {
+        for (let gy = firstY; gy <= lastY; gy++) {
+          const key = `${salt}:${spacing}:${gx}:${gy}`;
+          if (seen.has(key)) continue;
+          if (hash(gx, gy, salt) < skip) continue;
+          const lon = ((gx + 0.15 + hash(gx, gy, salt + 7) * 0.7) * spacing) / lonMetre;
+          const lat = ((gy + 0.15 + hash(gx, gy, salt + 13) * 0.7) * spacing) / METRE;
+          if (lon < view.west || lon > view.east || lat < view.south || lat > view.north) continue;
+          if (inCity(lon, lat, cities) !== urban) continue;
+          if (!inside(lon, lat, area.rings) || blocked(lon, lat)) continue;
+          seen.add(key);
+          const dx = (lon - centerLon) * lonMetre;
+          const dy = (lat - centerLat) * METRE;
+          spots.push({ lon, lat, kind: area.kind, seed: hash(gx, gy, salt + 29), distance: dx * dx + dy * dy });
+        }
       }
     }
   }
   spots.sort((a, b) => a.distance - b.distance);
-  const features: Feature<Polygon>[] = [];
-  const add = (lon: number, lat: number, radius: number, base: number, top: number, part: string, tone: number, turn: number) =>
-    features.push({
-      type: 'Feature',
-      properties: { base: Number(base.toFixed(2)), top: Number(top.toFixed(2)), part, tone },
-      geometry: { type: 'Polygon', coordinates: [disc(lon, lat, radius, turn)] },
-    });
+  const lonMetre0 = METRE * Math.cos((centerLat * Math.PI) / 180);
+  const leaf: number[] = [];
+  const fir: number[] = [];
   for (const { lon, lat, kind, seed } of spots.slice(0, max)) {
-    const size = 0.78 + ((seed * 7.31) % 1) * 0.5;
-    const tone = Math.floor(((seed * 13.7) % 1) * 3);
-    const turn = seed * Math.PI;
-    const conifer = seed < CONIFER[kind];
-    add(lon, lat, 0.32 * size, 0, 2.4 * size, 'trunk', 0, turn);
-    if (conifer) {
-      add(lon, lat, 2.3 * size, 1.8 * size, 4.6 * size, 'fir', tone, turn);
-      add(lon, lat, 1.6 * size, 4.6 * size, 7 * size, 'fir', tone, turn + 0.4);
-      add(lon, lat, 0.8 * size, 7 * size, 9.2 * size, 'fir', tone, turn + 0.8);
-    } else {
-      add(lon, lat, 2.6 * size, 2.1 * size, 5.9 * size, 'leaf', tone, turn);
-      add(lon, lat, 1.8 * size, 5.9 * size, 7.6 * size, 'leaf', tone, turn + 0.5);
-    }
+    const target = seed < CONIFER[kind] ? fir : leaf;
+    target.push((lon - centerLon) * lonMetre0, (lat - centerLat) * METRE, 0.8 + ((seed * 7.31) % 1) * 0.5, seed * Math.PI * 2, 0.86 + ((seed * 13.7) % 1) * 0.28);
   }
-  return { type: 'FeatureCollection', features };
+  return { lon: centerLon, lat: centerLat, leaf: new Float32Array(leaf), fir: new Float32Array(fir) };
+}
+
+export interface TreeInstances {
+  lon: number;
+  lat: number;
+  leaf: Float32Array;
+  fir: Float32Array;
 }

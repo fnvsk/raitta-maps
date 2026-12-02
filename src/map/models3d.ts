@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Mode } from '@/core/types';
 import { MODE_COLORS } from './layers';
+import type { ModelMesh } from './modelFile';
 
 export const MODEL_LAYER_ID = 'raita-models';
 
@@ -30,6 +31,31 @@ interface ModelLayerOptions {
   dark: boolean;
   vehicles: () => ModelVehicle[];
   campuses?: () => ModelCampus[];
+  models?: ModelMesh[];
+}
+
+function fromMesh(mesh: ModelMesh): VehicleModel {
+  const groups: Record<keyof VehicleModel, number[]> = { body: [], detail: [], lights: [], glass: [] };
+  for (let i = 0; i < mesh.count; i++) {
+    const alpha = mesh.colors[i * 4 + 3];
+    groups[alpha >= 90 && alpha < 192 ? 'body' : alpha >= 32 && alpha < 90 ? 'lights' : alpha < 32 ? 'glass' : 'detail'].push(i);
+  }
+  const make = (indices: number[]) => {
+    const position = new Float32Array(indices.length * 3);
+    const normal = new Float32Array(indices.length * 3);
+    const color = new Float32Array(indices.length * 3);
+    indices.forEach((source, i) => {
+      position.set(mesh.positions.subarray(source * 3, source * 3 + 3), i * 3);
+      normal.set([mesh.normals[source * 4] / 127, mesh.normals[source * 4 + 1] / 127, mesh.normals[source * 4 + 2] / 127], i * 3);
+      color.set([mesh.colors[source * 4] / 255, mesh.colors[source * 4 + 1] / 255, mesh.colors[source * 4 + 2] / 255], i * 3);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    return geometry;
+  };
+  return { body: make(groups.body), detail: make(groups.detail), lights: make(groups.lights), glass: make(groups.glass) };
 }
 
 type Part = THREE.BufferGeometry;
@@ -122,6 +148,7 @@ interface VehicleModel {
   body: Part;
   detail: Part;
   lights: Part;
+  glass?: Part;
 }
 
 function busModel(): VehicleModel {
@@ -255,7 +282,7 @@ const SHAPE_OF_MODE: Record<Mode, VehicleShape> = {
   ferry: 'ferry',
 };
 
-const vehicleScale = (zoom: number) => Math.min(5, Math.max(1.3, 2 ** (18.2 - zoom)));
+const vehicleScale = (zoom: number) => Math.min(3, Math.max(1.1, 2 ** (17.2 - zoom)));
 const GLOW_RADIUS_M = 8;
 
 const VIEW_MARGIN = 0.15;
@@ -302,7 +329,7 @@ function mortarboard(type: ModelCampus['type']) {
 }
 
 
-export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions): CustomLayerInterface {
+export function createModelLayer({ dark, vehicles, campuses, models }: ModelLayerOptions): CustomLayerInterface {
   let map: MapLibre;
   let renderer: THREE.WebGLRenderer;
   const scene = new THREE.Scene();
@@ -318,9 +345,17 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
   scene.add(sun);
 
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const vehicleMaterial = new THREE.MeshLambertMaterial({
+  const vehicleMaterial = new THREE.MeshPhongMaterial({
     vertexColors: true,
-    emissive: dark ? '#3A4254' : '#000000',
+    shininess: 46,
+    specular: '#5C6470',
+    emissive: dark ? '#262C38' : '#000000',
+  });
+  const glassMaterial = new THREE.MeshPhongMaterial({
+    vertexColors: true,
+    shininess: 110,
+    specular: '#B9C8DA',
+    emissive: dark ? '#77705F' : '#000000',
   });
 
   const glow = new THREE.InstancedMesh(
@@ -338,7 +373,8 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
   const lampMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
   const fleets = new Map<VehicleShape, { body: THREE.InstancedMesh; parts: THREE.InstancedMesh[] }>();
   for (const shape of Object.keys(VEHICLE_SHAPES) as VehicleShape[]) {
-    const model = VEHICLE_SHAPES[shape]();
+    const loaded = models?.find((mesh) => mesh.id === `vehicle-${shape}`);
+    const model = loaded ? fromMesh(loaded) : VEHICLE_SHAPES[shape]();
     const make = (geometry: Part, meshMaterial: THREE.Material) => {
       const mesh = new THREE.InstancedMesh(geometry, meshMaterial, MAX_INSTANCES);
       mesh.frustumCulled = false;
@@ -348,7 +384,7 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
     };
     const body = make(model.body, vehicleMaterial);
     body.setColorAt(0, new THREE.Color(WHITE));
-    fleets.set(shape, { body, parts: [make(model.detail, material), make(model.lights, lampMaterial)] });
+    fleets.set(shape, { body, parts: [make(model.detail, material), make(model.lights, lampMaterial), ...(model.glass ? [make(model.glass, glassMaterial)] : [])] });
   }
 
   const campusFleets = (Object.keys(CAMPUS_COLORS) as ModelCampus['type'][]).map((type) => {
@@ -393,6 +429,7 @@ export function createModelLayer({ dark, vehicles, campuses }: ModelLayerOptions
       }
       glow.geometry.dispose();
       vehicleMaterial.dispose();
+      glassMaterial.dispose();
       material.dispose();
       renderer.dispose();
     },

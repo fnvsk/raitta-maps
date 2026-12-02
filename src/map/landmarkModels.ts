@@ -21,9 +21,7 @@ const METRE_LAT = 1 / 111_320;
 const CONCRETE = '#E4E6E9';
 const GLASS = '#3A4A5C';
 const COPPER = '#6FA593';
-const BRICK = '#A3563F';
 const PLASTER = '#F3EFE6';
-const PLINTH = '#D8D3C6';
 const RED = '#D9544A';
 const GOLD = '#DDBE62';
 
@@ -126,49 +124,10 @@ export const LANDMARK_MODELS: Landmark[] = [
     ],
   },
   {
-    name: 'Helsinki Cathedral',
-    lat: 60.17042,
-    lon: 24.95218,
-    parts: () => [
-      ...box(70, 34, 6, 0, 0, 0, PLINTH),
-      ...box(34, 70, 6, 0, 0, 0, PLINTH),
-      ...box(62, 26, 25, 0, 0, 6, PLASTER),
-      ...box(26, 62, 25, 0, 0, 6, PLASTER),
-      ...[-1, 1].flatMap((side) => [...gable(30, 28, 7, side * 16, 0, 31, '#7AA899'), ...box(24, 10, 12, 0, side * 32, 6, PLASTER)]),
-      ...column(13, 13, 15, 31, PLASTER),
-      ...dome(14, 46, COPPER),
-      ...column(1.8, 1.2, 6, 59, GOLD, 0, 0, 10),
-      ...corners.flatMap(([x, y]) => [...column(4, 4, 8, 31, PLASTER, x * 19, y * 19), ...dome(4.4, 39, COPPER, x * 19, y * 19, 4)]),
-    ],
-  },
-  {
-    name: 'Uspenski Cathedral',
-    lat: 60.16839,
-    lon: 24.95972,
-    parts: () => [
-      ...box(52, 30, 4, 0, 0, 0, '#8E4A38'),
-      ...box(48, 26, 20, 0, 0, 4, BRICK),
-      ...gable(48, 26, 6, 0, 0, 24, '#5E7F72'),
-      ...box(16, 16, 12, 6, 0, 24, BRICK),
-      ...column(6.5, 6.5, 6, 36, BRICK, 6, 0),
-      ...dome(6.5, 42, COPPER, 6, 0, 6),
-      ...column(1.6, 0.5, 6, 48, GOLD, 6, 0, 10),
-      ...corners.flatMap(([x, y]) => [...column(2.6, 2.6, 8, 24, BRICK, 6 + x * 7, y * 7, 12), ...dome(2.8, 32, GOLD, 6 + x * 7, y * 7, 4)]),
-      ...box(10, 10, 30, -20, 0, 0, BRICK),
-      ...column(4, 0.4, 14, 30, COPPER, -20, 0, 8),
-    ],
-  },
-  {
     name: 'Helsinki Central Station tower',
     lat: 60.1713,
     lon: 24.9436,
     parts: () => [...box(13, 13, 42, 0, 0, 0, '#B8BBA8'), ...box(14, 14, 1, 0, 0, 34, '#F4EFD8'), ...box(10, 10, 5, 0, 0, 42, '#A9AC98'), ...column(4.5, 0.6, 7, 47, COPPER, 0, 0, 8)],
-  },
-  {
-    name: 'Turku Cathedral',
-    lat: 60.45245,
-    lon: 22.27845,
-    parts: () => [...box(82, 32, 22, 8, 0, 0, BRICK), ...gable(82, 32, 12, 8, 0, 22, '#7C3A2C'), ...box(15, 15, 62, -40, 0, 0, BRICK), ...column(8.5, 0.5, 39, 62, '#3E5C50', -40, 0, 8)],
   },
   {
     name: 'Turku Castle',
@@ -196,51 +155,6 @@ export const LANDMARK_MODELS: Landmark[] = [
     ],
   },
   {
-    name: 'Oulu Cathedral',
-    lat: 65.01464,
-    lon: 25.47582,
-    parts: () => [
-      ...box(44, 24, 20, 6, 0, 0, '#EBD9AC'),
-      ...gable(44, 24, 7, 6, 0, 20, '#7C8A86'),
-      ...box(12, 12, 38, -20, 0, 0, PLASTER),
-      ...dome(6.5, 38, COPPER, -20, 0),
-      ...column(1.2, 0.3, 9, 44, GOLD, -20, 0, 8),
-    ],
-  },
-  {
-    name: 'Tampere Cathedral',
-    lat: 61.5025,
-    lon: 23.769722,
-    parts: () => [
-      ...church({ length: 44, width: 30, height: 16, roof: 12, wall: '#8E8A84', roofColor: '#4E5A5C', tower: 12, towerHeight: 40, spire: 24, towerWall: '#87837D' }),
-      ...box(14, 14, 18, 14, 0, 0, '#8E8A84'),
-      ...gable(14, 14, 6, 14, 0, 18, '#4E5A5C'),
-    ],
-  },
-  {
-    name: 'Aleksanteri Church',
-    lat: 61.497163,
-    lon: 23.749023,
-    parts: () => church({ length: 40, width: 22, height: 14, roof: 10, wall: '#A6503B', roofColor: '#3F4E4A', tower: 9, towerHeight: 38, spire: 32, spireColor: '#4B6A62' }),
-  },
-  {
-    name: 'Kaleva Church',
-    lat: 61.499135,
-    lon: 23.794033,
-    parts: () => [...box(52, 30, 30, 0, 0, 0, '#EEEDE8'), ...box(46, 24, 0.6, 0, 0, 30, '#C9CDD1')],
-  },
-  {
-    name: 'Tampere Old Church',
-    lat: 61.498578,
-    lon: 23.761018,
-    parts: () => [
-      ...box(26, 20, 8, 0, 0, 0, '#E9C46A'),
-      ...gable(26, 20, 7, 0, 0, 8, '#6B4A3A'),
-      ...box(7, 7, 14, -24, 6, 0, '#E9C46A'),
-      ...column(4.6, 0.3, 9, 14, '#6B4A3A', -24, 6, 4),
-    ],
-  },
-  {
     name: 'Tampere Orthodox Church',
     lat: 61.495248,
     lon: 23.771977,
@@ -259,18 +173,6 @@ export const LANDMARK_MODELS: Landmark[] = [
     parts: () => [...column(22, 20, 6, 0, '#9A958C', 0, 0, 28), ...dome(15, 6, '#B87333', 0, 0, 5), ...column(16, 16, 0.6, 6, '#D8E3EA', 0, 0, 28)],
   },
   {
-    name: 'Kallio Church',
-    lat: 60.184228,
-    lon: 24.949334,
-    parts: () => [
-      ...box(40, 26, 22, 12, 0, 0, '#A9A6A0'),
-      ...gable(40, 26, 10, 12, 0, 22, '#5F6B6E'),
-      ...box(14, 14, 54, -14, 0, 0, '#A9A6A0'),
-      ...box(10, 10, 6, -14, 0, 54, '#A9A6A0'),
-      ...column(5.5, 0.6, 9, 60, '#5F6B6E', -14, 0, 4),
-    ],
-  },
-  {
     name: 'Ristinkirkko',
     lat: 60.985635,
     lon: 25.657153,
@@ -287,12 +189,6 @@ export const LANDMARK_MODELS: Landmark[] = [
     lat: 65.00617,
     lon: 25.458538,
     parts: () => [...box(22, 14, 9, 0, 0, 0, '#F1EDE2'), ...gable(22, 14, 5, 0, 0, 9, '#5E7F72'), ...onion(3, 14, COPPER, 4, 0), ...box(7, 7, 16, -13, 0, 0, '#F1EDE2'), ...onion(2.2, 16, COPPER, -13, 0)],
-  },
-  {
-    name: 'Turku Orthodox Church',
-    lat: 60.452222,
-    lon: 22.266111,
-    parts: () => [...column(13, 13, 14, 0, '#F2E6C9', 0, 0, 24), ...box(30, 10, 10, 0, 0, 0, '#F2E6C9'), ...column(8, 8, 5, 14, '#F2E6C9'), ...dome(9, 19, COPPER), ...column(1, 0.3, 4, 28, GOLD, 0, 0, 8)],
   },
 ];
 

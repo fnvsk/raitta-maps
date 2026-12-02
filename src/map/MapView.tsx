@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { Campuses } from '@/core/student';
 import type { Mode, Stop, Vehicle } from '@/core/types';
-import { useAllShapes, useCampuses, useExtraPlaces, useLandmarks, useRoadReports, useSpeedCameras, useLineIndex, usePatterns, useRail, useRegion, useRoadEvents, useShapes, useStopIndex, useStops, useVehicles } from '@/data/hooks';
+import { useAllShapes, useRegions, useCampuses, useExtraPlaces, useLandmarks, useRoadReports, useSpeedCameras, useLineIndex, usePatterns, useRail, useRegion, useRoadEvents, useShapes, useStopIndex, useStops, useVehicles } from '@/data/hooks';
 import { Snowfall } from '@/components/Festive';
 import { dataUrl } from '@/platform';
 import { useSettings } from '@/state/settings';
@@ -27,7 +27,8 @@ import { compassHeading, watchCompass } from './compass';
 import { useIsDesktop, useResolvedTheme } from '@/theme';
 import { addAppLayers, MODE_COLORS, setSource, setWideView, SIGHT_ZOOMS, STOP_ICON_SIZE, STOP_ICON_SIZE_STRONG } from './layers';
 import { buildStyle } from './style';
-import { plantTrees, TREE_FREE_LANDUSE, TREES_MIN_ZOOM, URBAN_BUILDINGS, type TreeArea, type TreeKind } from './trees';
+import { cityCircles, plantTrees, TREE_AREA_PAD, TREE_AREA_STEP, TREE_FREE_LANDUSE, TREE_REPLANT_ZOOM, TREES_MIN_ZOOM, type TreeArea, type TreeInstances, type TreeKind } from './trees';
+import { createSceneryLayer, loadModels, SCENERY_LAYER, type SceneryLayer } from './scenery';
 import { installPinchZoom } from './pinchZoom';
 import { campusIconId, provideVehicleIcon } from './vehicleIcons';
 import { lineTracker, type LineTracker } from './lineTrack';
@@ -126,6 +127,13 @@ export function MapView() {
   const [styleVersion, setStyleVersion] = useState(0);
 
   const styleReady = useRef(false);
+  const regions = useRegions().data;
+  const regionsRef = useRef(regions);
+  regionsRef.current = regions;
+  useEffect(() => {
+    if (regions?.length) mapRef.current?.triggerRepaint();
+    if (regions?.length && mapRef.current?.loaded()) mapRef.current.fire('idle');
+  }, [regions]);
   const navigate = useNavigate();
   const routePath = useLocation().pathname;
   const onAreaPage = routePath.endsWith('/area');
@@ -141,6 +149,8 @@ export function MapView() {
   const dark = useResolvedTheme() === 'dark';
   const styleKey = `${dark}-${i18n.language}`;
   const themeRef = useRef({ dark, language: i18n.language, key: styleKey });
+  const treesRef = useRef<TreeInstances | null>(null);
+  const sceneryRef = useRef<SceneryLayer | null>(null);
   const desktop = useIsDesktop();
   const region = useRegion();
   const { data: stops } = useStops();
@@ -357,27 +367,49 @@ export function MapView() {
       const bounds = map.getBounds();
       const ui = useUi.getState();
       ui.setViewport({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth() });
+      sceneryRef.current?.setView({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth(), zoom: map.getZoom() });
     };
     map.on('moveend', onViewChange);
 
-    let planted = '';
+    let planted: { west: number; south: number; east: number; north: number; zoom: number } | null = null;
+    let plantedCities = 0;
     const plant = () => {
-      if (!styleReady.current || !map.getSource('trees')) return;
+      const cityCount = regionsRef.current?.length ?? 0;
+      if (cityCount !== plantedCities) {
+        planted = null;
+        plantedCities = cityCount;
+      }
+      if (!styleReady.current) return;
       const zoom = map.getZoom();
-      const source = map.getSource('trees') as GeoJSONSource;
       if (zoom < TREES_MIN_ZOOM - 0.3) {
-        if (planted) source.setData({ type: 'FeatureCollection', features: [] });
-        planted = '';
+        if (planted) {
+          treesRef.current = null;
+          sceneryRef.current?.setTrees(null);
+        }
+        planted = null;
         return;
       }
       const bounds = map.getBounds();
-      const pad = 0.25;
+      if (
+        planted &&
+        Math.abs(zoom - planted.zoom) < TREE_REPLANT_ZOOM &&
+        bounds.getWest() >= planted.west &&
+        bounds.getEast() <= planted.east &&
+        bounds.getSouth() >= planted.south &&
+        bounds.getNorth() <= planted.north
+      ) {
+        return;
+      }
       const width = bounds.getEast() - bounds.getWest();
       const height = bounds.getNorth() - bounds.getSouth();
-      const view = { west: bounds.getWest() - width * pad, south: bounds.getSouth() - height * pad, east: bounds.getEast() + width * pad, north: bounds.getNorth() + height * pad };
-      const key = [view.west, view.south, view.east, view.north].map((v) => v.toFixed(4)).join(',');
-      if (key === planted) return;
-      planted = key;
+      const snap = (value: number, up: boolean) => (up ? Math.ceil(value / TREE_AREA_STEP) : Math.floor(value / TREE_AREA_STEP)) * TREE_AREA_STEP;
+      const view = {
+        west: snap(bounds.getWest() - width * TREE_AREA_PAD, false),
+        south: snap(bounds.getSouth() - height * TREE_AREA_PAD, false),
+        east: snap(bounds.getEast() + width * TREE_AREA_PAD, true),
+        north: snap(bounds.getNorth() + height * TREE_AREA_PAD, true),
+      };
+      planted = { ...view, zoom };
       const areas: TreeArea[] = [];
       const collect = (layer: string, kind: (props: Record<string, unknown>) => TreeKind | null) => {
         for (const feature of map.querySourceFeatures('map', { sourceLayer: layer })) {
@@ -401,14 +433,18 @@ export function MapView() {
         }
         return features.length;
       };
-      const buildings = block('building', () => true);
+      block('building', () => true);
       block('landuse', (props) => TREE_FREE_LANDUSE.includes(String(props.class ?? '')));
       block('water', () => true);
-      source.setData(plantTrees(areas, view, buildings > URBAN_BUILDINGS, blockers));
+      for (const feature of map.querySourceFeatures('landmark-models')) {
+        if (feature.geometry.type === 'Polygon') blockers.push(feature.geometry.coordinates as [number, number][][]);
+      }
+      treesRef.current = plantTrees(areas, view, cityCircles(regionsRef.current ?? []), blockers);
+      sceneryRef.current?.setTrees(treesRef.current);
     };
     map.on('idle', plant);
     map.on('style.load', () => {
-      planted = '';
+      planted = null;
     });
 
     map.on('dragstart', () => {
@@ -806,9 +842,35 @@ export function MapView() {
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !styleVersion || !styleReady.current || map.getLayer(SCENERY_LAYER)) return;
+    const hide = (id: string) => {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+    };
+    const layer = createSceneryLayer({
+      url: `${import.meta.env.BASE_URL}models/models.bin`,
+      cellsUrl: `${import.meta.env.BASE_URL}models/landmarks/`,
+      dark: () => themeRef.current.dark,
+      trees: treesRef.current,
+      onReady: () => {
+        if (sceneryRef.current === layer) hide('landmark-models');
+      },
+    });
+    sceneryRef.current = layer;
+    map.addLayer(layer, map.getLayer('water-label') ? 'water-label' : undefined);
+    hide('trees');
+    const bounds = map.getBounds();
+    layer.setView({ west: bounds.getWest(), south: bounds.getSouth(), east: bounds.getEast(), north: bounds.getNorth(), zoom: map.getZoom() });
+    return () => {
+      if (sceneryRef.current === layer) sceneryRef.current = null;
+      if (map.getLayer(SCENERY_LAYER)) map.removeLayer(SCENERY_LAYER);
+    };
+  }, [styleVersion]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !styleVersion || !styleReady.current || !buildings3d) return;
     let cancelled = false;
-    void import('./models3d').then(({ createModelLayer }) => {
+    void Promise.all([import('./models3d'), loadModels(`${import.meta.env.BASE_URL}models/models.bin`)]).then(([{ createModelLayer }, models]) => {
       if (cancelled || map.getLayer(MODEL_LAYER)) return;
       const vehicles = () => {
         const { buses, rail } = useSettings.getState().layers;
@@ -830,7 +892,7 @@ export function MapView() {
           .filter((campus) => !studentInstitutions.length || studentInstitutions.includes(campus.institution))
           .map((campus) => ({ lat: campus.lat, lon: campus.lon, type: types.get(campus.institution) ?? 'university' }));
       };
-      map.addLayer(createModelLayer({ dark: themeRef.current.dark, vehicles, campuses }), 'vehicles');
+      map.addLayer(createModelLayer({ dark: themeRef.current.dark, vehicles, campuses, models }), 'vehicles');
     });
     return () => {
       cancelled = true;

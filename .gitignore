@@ -29,3 +29,5 @@ server/search/target
 
 native/
 tsconfig.tsbuildinfo
+
+public/models
